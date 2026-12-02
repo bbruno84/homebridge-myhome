@@ -233,3 +233,33 @@ Before deployment, back up Homebridge storage and the complete installed plugin.
 Preserve `config.json`, bridge identity, `persist`, and `accessories`. Verify the
 configured accessories, HomeKit paired clients and identifier cache after restart.
 Restore the old plugin with Homebridge stopped if rollback is needed.
+
+### Homebridge 2 compatibility (0.0.22)
+
+Gateway status events now update characteristic values directly with the HAP
+`updateValue` API. These updates notify HomeKit without invoking command setters.
+The legacy `getValue` calls are removed, including the advanced-blind write path.
+Dimmer brightness and moving blind positions are also published explicitly.
+Custom consumption types use HAP classes and current enums with their existing
+UUIDs. The enabled accessory types and the legacy thermostat mode calculation
+are unchanged.
+
+The supported runtime ranges are Node.js 22.12+ (22.x) or 24.x, with Homebridge
+1.11.4+ (1.x) or 2.x. The compatibility matrix was tested on Node.js 22.23.5 and
+24.23.0 with Homebridge 1.11.4 and 2.5.1. Upgrade older runtime installations
+before installing this release.
+
+Run the regression suite locally using a supported Node version:
+
+```sh
+npm install --ignore-scripts --package-lock=false
+npm test
+```
+
+The tests load both pinned Homebridge versions, simulate gateway traffic, and
+check status notifications, command completion, protocol frames, optional sensors
+and custom HAP types. TCP/UDP connections and HomeKit publication are blocked.
+All fixtures in this repository are synthetic. A separate private migration lab
+checks the existing 38 accessories, accessory/service/characteristic identifiers,
+and paired-client data from an offline backup. This does not replace a final
+end-to-end test on Raspberry Pi OS with Apple Home and the physical gateway.

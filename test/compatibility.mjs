@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import net from 'node:net';
+import dgram from 'node:dgram';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import test from 'node:test';
+
+const require = createRequire(import.meta.url);
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const framework = path.resolve(process.argv[2]);
+const version = JSON.parse(fs.readFileSync(path.join(framework, 'package.json'))).version;
+const dist = version.startsWith('1.') ? 'lib' : 'dist';
+let networkAttempts = 0;
+net.Socket.prototype.connect = function () { networkAttempts++; throw new Error('Test blocked TCP connection'); };
+dgram.createSocket = function () { networkAttempts++; throw new Error('Test blocked UDP socket'); };
+const { HomebridgeAPI } = await import(pathToFileURL(path.join(framework, dist, 'api.js')));
+const { BridgeService } = await import(pathToFileURL(path.join(framework, dist, 'bridgeService.js')));
+const { Plugin } = await import(pathToFileURL(path.join(framework, dist, 'plugin.js')));
+const { Logger } = await import(pathToFileURL(path.join(framework, dist, 'logger.js')));
+for (const level of ['info', 'debug', 'warn', 'error']) Logger.internal[level] = () => {};
+const api = new HomebridgeAPI();
+const { Characteristic: C, Service: S } = api.hap;
+api.hap.Bridge.prototype.publish = () => { throw new Error('Test blocked HomeKit publication'); };
+const { MyHomeClient } = require(path.join(root, 'lib', 'mhclient.js'));
+MyHomeClient.prototype.start = function () {
+  this.testFrames = [];
+  this.command = { send: frame => this.testFrames.push(frame) };
+};
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json')));
+const plugin = new Plugin(pkg.name, root, pkg);
+api.on('registerPlatform', (name, constructor) => plugin.registerPlatform(name, constructor));
+await plugin.load();
+plugin.initialize(api);
+const Platform = plugin.getPlatformConstructor('LegrandMyHome');
+const log = Object.assign(() => {}, { info() {}, debug() {}, warn() {}, error() {} });
+
+function fixture() {
+  // Synthetic addresses and names only; no production configuration is required.
+  const types = ['MHRelay', 'MHRelayOutlet', 'MHDimmer', 'MHBlind', 'MHBlindAdvanced',
+    'MHThermostat', 'MHExternalThermometer', 'MHContactSensor', 'MHScene'];
+  const devices = types.map((accessory, i) => ({ accessory, name: `Test device ${i + 1}`,
+    address: accessory === 'MHThermostat' ? '1' : accessory === 'MHExternalThermometer' ? '2'
+      : accessory === 'MHContactSensor' ? '3' : `0/1/${i + 1}`, scene: 4, time: 20 }));
+  const platform = new Platform(log, { ipaddress: '127.0.0.1', port: 20000, devices }, api);
+  const bridgeService = Object.create(BridgeService.prototype);
+  const accessories = platform.devices.map(d => bridgeService.createHAPAccessory(plugin, d, d.name, 'LegrandMyHome'));
+  return { platform, accessories, frames: platform.controller.testFrames,
+    device: type => platform.devices.find(d => d.config.accessory === type) };
+}
+
+test(`Homebridge ${version}: all nine enabled accessory types load`, () => {
+  const f = fixture();
+  assert.equal(f.accessories.length, 9);
+  assert(f.accessories.every(a => a instanceof api.hap.Accessory));
+  assert.equal(f.device('MHRelayOutlet').lightBulbService.UUID, S.Outlet.UUID);
+  assert.equal(f.device('MHRelay').lightBulbService.UUID, S.Lightbulb.UUID);
+});
+
+test('relay and outlet events notify HomeKit without sending commands back', () => {
+  const f = fixture();
+  for (const [type, where] of [['MHRelay', '11'], ['MHRelayOutlet', '12']]) {
+    const characteristic = f.device(type).lightBulbService.getCharacteristic(C.On);
+    const changes = [];
+    characteristic.on('change', change => changes.push(change.newValue));
+    f.platform.controller.onMonitor(`*1*1*${where}##`);
+    assert.equal(characteristic.value, true);
+    f.platform.controller.onMonitor(`*1*0*${where}##`);
+    assert.equal(characteristic.value, false);
+    assert.deepEqual(changes, [true, false]);
+  }
+  assert.deepEqual(f.frames, []);
+});
+
+test('dimmer events publish brightness and power, including off', () => {
+  const f = fixture(), service = f.device('MHDimmer').lightBulbService;
+  const brightness = service.getCharacteristic(C.Brightness), changes = [];
+  brightness.on('change', change => changes.push(change.newValue));
+  f.platform.controller.onMonitor('*#1*13*1*175*1##');
+  assert.equal(service.getCharacteristic(C.On).value, true);
+  assert.equal(brightness.value, 75);
+  f.platform.controller.onMonitor('*1*0*13##');
+  assert.equal(service.getCharacteristic(C.On).value, false);
+  assert.equal(brightness.value, 0);
+  assert.deepEqual(changes, [75, 0]);
+  assert.deepEqual(f.frames, []);
+});
+
+test('advanced blinds publish current position and UP/DOWN/STOP state', () => {
+  const f = fixture(), service = f.device('MHBlindAdvanced').windowCoveringPlusService;
+  for (const [action, position, state] of [[11, 20, C.PositionState.INCREASING],
+    [12, 35, C.PositionState.DECREASING], [10, 42, C.PositionState.STOPPED]]) {
+    f.platform.controller.onMonitor(`*#2*15*10*${action}*${position}*0*0##`);
+    assert.equal(service.getCharacteristic(C.CurrentPosition).value, position);
+    assert.equal(service.getCharacteristic(C.PositionState).value, state);
+  }
+  assert.equal(service.getCharacteristic(C.TargetPosition).value, 42);
+  assert.deepEqual(f.frames, []);
+});
+
+test('simple blind monitor events keep numeric position and state available', async () => {
+  const f = fixture(), d = f.device('MHBlind');
+  f.platform.controller.onMonitor('*2*1*14##');
+  assert.equal(d.windowCoveringService.getCharacteristic(C.PositionState).value, C.PositionState.INCREASING);
+  f.platform.controller.onMonitor('*2*0*14##');
+  assert.equal(d.windowCoveringService.getCharacteristic(C.PositionState).value, C.PositionState.STOPPED);
+  assert.equal(await d.windowCoveringService.getCharacteristic(C.CurrentPosition).handleGetRequest(), d.currentPosition);
+  assert.deepEqual(f.frames, []);
+});
+
+test('thermostat monitor updates temperature, setpoint, target mode and actuator state', () => {
+  const f = fixture(), service = f.device('MHThermostat').thermostatService;
+  f.platform.controller.onMonitor('*#4*1*0*0215##');
+  assert.equal(service.getCharacteristic(C.CurrentTemperature).value, 21.5);
+  for (const [value, mode] of [['0225', C.TargetHeatingCoolingState.HEAT],
+    ['0200', C.TargetHeatingCoolingState.COOL], ['0215', C.TargetHeatingCoolingState.OFF]]) {
+    f.platform.controller.onMonitor(`*#4*1*12*${value}*3##`);
+    assert.equal(service.getCharacteristic(C.TargetTemperature).value, Number(value) / 10);
+    assert.equal(service.getCharacteristic(C.TargetHeatingCoolingState).value, mode);
+  }
+  for (const [cool, heat, state] of [[0, 1, C.CurrentHeatingCoolingState.HEAT],
+    [1, 0, C.CurrentHeatingCoolingState.COOL], [0, 0, C.CurrentHeatingCoolingState.OFF]]) {
+    f.platform.controller.onMonitor(`*#4*1*19*${cool}*${heat}##`);
+    assert.equal(service.getCharacteristic(C.CurrentHeatingCoolingState).value, state);
+  }
+  assert.deepEqual(f.frames, []);
+});
+
+test('contact and external thermometer events work without removed getters', () => {
+  const f = fixture(), contact = f.device('MHContactSensor').contactSensorService.getCharacteristic(C.ContactSensorState);
+  f.platform.controller.onMonitor('*25*31#1*33##');
+  assert.equal(contact.value, 1);
+  f.platform.controller.onMonitor('*25*32#1*33##');
+  assert.equal(contact.value, 0);
+  f.platform.controller.onMonitor('*#4*200*15*1*1025*0001##');
+  assert.equal(f.device('MHExternalThermometer').thermometerService.getCharacteristic(C.CurrentTemperature).value, -2.5);
+  assert.deepEqual(f.frames, []);
+});
+
+test('HomeKit commands complete and generate the expected simulated protocol frames', async () => {
+  const f = fixture();
+  await f.device('MHRelay').lightBulbService.getCharacteristic(C.On).handleSetRequest(true);
+  await f.device('MHRelayOutlet').lightBulbService.getCharacteristic(C.On).handleSetRequest(true);
+  await f.device('MHDimmer').lightBulbService.getCharacteristic(C.Brightness).handleSetRequest(75);
+  await f.device('MHBlindAdvanced').windowCoveringPlusService.getCharacteristic(C.TargetPosition).handleSetRequest(50);
+  await f.device('MHBlind').windowCoveringService.getCharacteristic(C.TargetPosition).handleSetRequest(100);
+  await f.device('MHThermostat').thermostatService.getCharacteristic(C.TargetTemperature).handleSetRequest(22.5);
+  await f.device('MHScene').statelessSwitch.getCharacteristic(C.On).handleSetRequest(true);
+  await delay(650);
+  for (const expected of ['*1*1*11##', '*1*1*12##', '*#1*13*#1*175*1##',
+    '*#2*15*#11#001*50##', '*2*0*14##', '*2*1*14##', '*0*4*19##',
+    '*4*40*01##*#4*#01*#14*0225*3##*#4*01*14##']) {
+    assert(f.frames.includes(expected), `Missing command: ${expected}`);
+  }
+  assert.equal(f.device('MHScene').statelessSwitch.getCharacteristic(C.On).value, false);
+});
+
+test('custom consumption characteristic uses current HAP classes and unchanged UUIDs', () => {
+  const service = new Platform.PowerMeterService('Test consumption');
+  const value = service.getCharacteristic(Platform.CurrentPowerConsumption);
+  assert.equal(service.UUID, '00000001-0000-1777-8000-775D67EC4377');
+  assert.equal(value.UUID, 'E863F10D-079E-48FF-8F27-9C2605A29F52');
+  assert.equal(value.props.format, api.hap.Formats.UINT16);
+  assert.deepEqual(value.props.perms, [api.hap.Perms.PAIRED_READ, api.hap.Perms.NOTIFY]);
+  value.updateValue(123);
+  assert.equal(value.value, 123);
+});
+
+test('no network connection was attempted during any test', () => assert.equal(networkAttempts, 0));

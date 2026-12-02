@@ -1,6 +1,6 @@
 var path = require("path");	
 var mh = require(path.join(__dirname,'/lib/mhclient'));
-var sprintf = require("sprintf-js").sprintf, inherits = require("util").inherits, Promise = require('promise');
+var sprintf = require("sprintf-js").sprintf, Promise = require('promise');
 var events = require('events'), util = require('util'), fs = require('fs');
 var Accessory, Characteristic, Service, UUIDGen;
 
@@ -12,26 +12,28 @@ module.exports = function (homebridge) {
 
 
 
-	/* Try to map Elgato's outlet custom vars */
-	LegrandMyHome.CurrentPowerConsumption = function() {
-		Characteristic.call(this, 'Consumption', 'E863F10D-079E-48FF-8F27-9C2605A29F52');
-		this.setProps({
-			format: Characteristic.Formats.UINT16,
-			unit: "Watts",
-			maxValue: 100000,
-			minValue: 0,
-			minStep: 1,
-			perms: [Characteristic.Perms.READ, Characteristic.Perms.NOTIFY]
-		});
-		this.value = this.getDefaultValue();
-		};
-		LegrandMyHome.CurrentPowerConsumption.UUID = 'E863F10D-079E-48FF-8F27-9C2605A29F52';
-	inherits(LegrandMyHome.CurrentPowerConsumption, Characteristic);
-	LegrandMyHome.PowerMeterService = function(displayName, subtype) {
-			Service.call(this, displayName, '00000001-0000-1777-8000-775D67EC4377', subtype);
-			this.addCharacteristic(LegrandMyHome.CurrentPowerConsumption);
+	/* Keep the existing custom UUIDs while using the current HAP class API. */
+	LegrandMyHome.CurrentPowerConsumption = class extends Characteristic {
+		constructor() {
+			super('Consumption', 'E863F10D-079E-48FF-8F27-9C2605A29F52');
+			this.setProps({
+				format: homebridge.hap.Formats.UINT16,
+				unit: "Watts",
+				maxValue: 100000,
+				minValue: 0,
+				minStep: 1,
+				perms: [homebridge.hap.Perms.PAIRED_READ, homebridge.hap.Perms.NOTIFY]
+			});
+			this.value = this.getDefaultValue();
+		}
 	};
-	inherits(LegrandMyHome.PowerMeterService, Service);
+	LegrandMyHome.CurrentPowerConsumption.UUID = 'E863F10D-079E-48FF-8F27-9C2605A29F52';
+	LegrandMyHome.PowerMeterService = class extends Service {
+		constructor(displayName, subtype) {
+			super(displayName, '00000001-0000-1777-8000-775D67EC4377', subtype);
+			this.addCharacteristic(LegrandMyHome.CurrentPowerConsumption);
+		}
+	};
 
 	process.setMaxListeners(0);
 	homebridge.registerPlatform("homebridge-myhome", "LegrandMyHome", LegrandMyHome);
@@ -86,7 +88,10 @@ class LegrandMyHome {
 			if (accessory.address == _address && accessory.lightBulbService !== undefined) {
 				accessory.power = _onoff;
 				accessory.bri = _onoff * 100;
-				accessory.lightBulbService.getCharacteristic(Characteristic.On).getValue(null);
+				accessory.lightBulbService.getCharacteristic(Characteristic.On).updateValue(Boolean(accessory.power));
+				if (accessory.lightBulbService.testCharacteristic(Characteristic.Brightness)) {
+					accessory.lightBulbService.getCharacteristic(Characteristic.Brightness).updateValue(accessory.bri);
+				}
 			}
 		}.bind(this));
 	}
@@ -95,7 +100,7 @@ class LegrandMyHome {
 		this.devices.forEach(function(accessory) {
 			if (accessory.address == _address && accessory.contactSensorService !== undefined) {
 				accessory.state = _state;
-				accessory.contactSensorService.getCharacteristic(Characteristic.ContactSensorState).getValue(null);
+				accessory.contactSensorService.getCharacteristic(Characteristic.ContactSensorState).updateValue(accessory.state);
 			}
 		}.bind(this));
 	}	
@@ -105,7 +110,10 @@ class LegrandMyHome {
 			if (accessory.address == _address && accessory.lightBulbService !== undefined) {
 				accessory.power = (_level > 0) ? 1 : 0;
 				accessory.bri = _level;
-				accessory.lightBulbService.getCharacteristic(Characteristic.On).getValue(null);
+				accessory.lightBulbService.getCharacteristic(Characteristic.On).updateValue(Boolean(accessory.power));
+				if (accessory.lightBulbService.testCharacteristic(Characteristic.Brightness)) {
+					accessory.lightBulbService.getCharacteristic(Characteristic.Brightness).updateValue(accessory.bri);
+				}
 			}
 		}.bind(this));
 	}
@@ -127,9 +135,9 @@ class LegrandMyHome {
 						accessory.evaluatePosition();
 						break;
 				}
-				accessory.windowCoveringService.getCharacteristic(Characteristic.PositionState).getValue(null);
-				accessory.windowCoveringService.getCharacteristic(Characteristic.CurrentPosition).getValue(null);
-				accessory.windowCoveringService.getCharacteristic(Characteristic.TargetPosition).getValue(null);
+				accessory.windowCoveringService.getCharacteristic(Characteristic.PositionState).updateValue(accessory.state);
+				accessory.windowCoveringService.getCharacteristic(Characteristic.CurrentPosition).updateValue(accessory.currentPosition);
+				accessory.windowCoveringService.getCharacteristic(Characteristic.TargetPosition).updateValue(accessory.targetPosition);
 			}
 		}.bind(this));
 	}
@@ -139,22 +147,24 @@ class LegrandMyHome {
 			if (accessory.address == _address && accessory.windowCoveringPlusService !== undefined) {
 				if (_action == "STOP") {
 					accessory.currentPosition = accessory.targetPosition = _position;
-					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.CurrentPosition).getValue(null);
-					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.TargetPosition).getValue(null);
+					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.CurrentPosition).updateValue(accessory.currentPosition);
+					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.TargetPosition).updateValue(accessory.targetPosition);
 					accessory.state = Characteristic.PositionState.STOPPED;
-					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.PositionState).getValue(null);
+					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.PositionState).updateValue(accessory.state);
 				} else if (_action == "UP") {
 					accessory.currentPosition = _position;
-					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.TargetPosition).getValue(null);
+					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.CurrentPosition).updateValue(accessory.currentPosition);
+					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.TargetPosition).updateValue(accessory.targetPosition);
 
 					accessory.state = Characteristic.PositionState.INCREASING;
-					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.PositionState).getValue(null);
+					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.PositionState).updateValue(accessory.state);
 				} else if (_action == "DOWN") {
 					accessory.currentPosition = _position;
-					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.TargetPosition).getValue(null);
+					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.CurrentPosition).updateValue(accessory.currentPosition);
+					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.TargetPosition).updateValue(accessory.targetPosition);
 
 					accessory.state = Characteristic.PositionState.DECREASING;
-					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.PositionState).getValue(null);
+					accessory.windowCoveringPlusService.getCharacteristic(Characteristic.PositionState).updateValue(accessory.state);
 				}
 			}
 		}.bind(this));
@@ -165,12 +175,12 @@ class LegrandMyHome {
 			if (accessory.address == _address && accessory.thermostatService !== undefined) {
 				if (_measure == "AMBIENT") {
 					accessory.ambient = _level;
-					accessory.thermostatService.getCharacteristic(Characteristic.CurrentTemperature).getValue(null);
+					accessory.thermostatService.getCharacteristic(Characteristic.CurrentTemperature).updateValue(accessory.ambient);
 				}
 				if (_measure == "SETPOINT") {
 					accessory.setpoint = _level;
-					accessory.thermostatService.getCharacteristic(Characteristic.TargetTemperature).getValue(null);
-					accessory.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState).getValue(null);
+					accessory.thermostatService.getCharacteristic(Characteristic.TargetTemperature).updateValue(accessory.setpoint);
+					accessory.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState).updateValue(accessory.getTargetHeatingCoolingState());
 				}
 				if (_measure == "HEATING") {
 					if (_level == true) {
@@ -179,8 +189,8 @@ class LegrandMyHome {
 						if (accessory.state != Characteristic.CurrentHeatingCoolingState.COOL)
 							accessory.state = Characteristic.CurrentHeatingCoolingState.OFF;
 					}
-					accessory.thermostatService.getCharacteristic(Characteristic.CurrentHeatingCoolingState).getValue(null);
-					accessory.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState).getValue(null);
+					accessory.thermostatService.getCharacteristic(Characteristic.CurrentHeatingCoolingState).updateValue(accessory.state);
+					accessory.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState).updateValue(accessory.getTargetHeatingCoolingState());
 				}
 				if (_measure == "COOLING") {
 					if (_level == true) {
@@ -189,8 +199,8 @@ class LegrandMyHome {
 						if (accessory.state != Characteristic.CurrentHeatingCoolingState.HEAT)
 							accessory.state = Characteristic.CurrentHeatingCoolingState.OFF;
 					}
-					accessory.thermostatService.getCharacteristic(Characteristic.CurrentHeatingCoolingState).getValue(null);
-					accessory.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState).getValue(null);
+					accessory.thermostatService.getCharacteristic(Characteristic.CurrentHeatingCoolingState).updateValue(accessory.state);
+					accessory.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState).updateValue(accessory.getTargetHeatingCoolingState());
 				}
 			}
 		}.bind(this));		
@@ -201,7 +211,7 @@ class LegrandMyHome {
 			if (accessory.address == _address && accessory.thermometerService !== undefined) {
 				if (_measure == "AMBIENT") {
 					accessory.ambient = _level;
-					accessory.thermometerService.getCharacteristic(Characteristic.CurrentTemperature).getValue(null);
+					accessory.thermometerService.getCharacteristic(Characteristic.CurrentTemperature).updateValue(accessory.ambient);
 				}
 			}
 		}.bind(this));		
@@ -427,7 +437,7 @@ class MHBlindAdvanced {
 					this.state = Characteristic.PositionState.DECREASING;
 				}
 				this.mh.advancedBlindCommand(this.address,this.targetPosition);
-				this.windowCoveringPlusService.getCharacteristic(Characteristic.PositionState).getValue(null);
+				this.windowCoveringPlusService.getCharacteristic(Characteristic.PositionState).updateValue(this.state);
 				callback(null);
 			})
 			.on('get', (callback) => {
@@ -565,6 +575,15 @@ class MHThermostat {
 		this.log.info(sprintf("LegrandMyHome::MHThermostat create object: %s", this.address));
 	}
 
+	getTargetHeatingCoolingState() {
+		if (parseInt(this.setpoint,10) > parseInt(this.ambient,10)) {
+			return Characteristic.TargetHeatingCoolingState.HEAT;
+		} else if (parseInt(this.setpoint,10) < parseInt(this.ambient,10)) {
+			return Characteristic.TargetHeatingCoolingState.COOL;
+		}
+		return Characteristic.TargetHeatingCoolingState.OFF;
+	}
+
 	getServices() {
 		var service = new Service.AccessoryInformation();
 		service.setCharacteristic(Characteristic.Name, this.name)
@@ -590,13 +609,7 @@ class MHThermostat {
 		this.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState)
 			.on('get', (callback) => {
 				this.log.debug(sprintf("getTargetHeatingCoolingState %s = %s",this.address, this.state));
-				if (parseInt(this.setpoint,10) > parseInt(this.ambient,10)) {
-					callback(null, Characteristic.TargetHeatingCoolingState.HEAT);
-				} else if (parseInt(this.setpoint,10) < parseInt(this.ambient,10)) {
-					callback(null, Characteristic.TargetHeatingCoolingState.COOL);
-				} else {
-					callback(null, Characteristic.TargetHeatingCoolingState.OFF);
-				}
+				callback(null, this.getTargetHeatingCoolingState());
 			}).on('set', (value,callback) => {
 				this.state = value;
 				this.log.debug(sprintf("setTargetHeatingCoolingState %s = %s",this.address, this.state));
