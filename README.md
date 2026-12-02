@@ -3,13 +3,13 @@ Legrand (BTicino) MyHome plugin for homebridge: https://github.com/nfarina/homeb
 
 Legrand MyHome (http://www.homesystems-legrandgroup.com/BtHomeSystems/home.action) is an Home Automation solution that can manage:
 - lighting (standard on/off/dimmed lights)
-- thermoregulation 
+- thermoregulation
 - curtains, doors
 - security systems
 
-With this plugin, the support of a IP gateway installed in your plant and a configuration of all installed 
+With this plugin, the support of a IP gateway installed in your plant and a configuration of all installed
 systems (MyHome does not support the autodiscovery of the system) you can control it. You need to disable the OpenWebNet password-based
-authentication from the IP of the device that runs homebridge (ie. Raspberry) or set the auhentication to HMAC; 
+authentication from the IP of the device that runs homebridge (ie. Raspberry) or set the auhentication to HMAC;
 HMAC authentication is supported by all recent IP gateways or older one with updated firmware (eg. F454 with v2 firmware).
 
 # Installation (TBD)
@@ -25,14 +25,14 @@ Add platform within config.json of you homebridge instance:
             "devices": [
                     /*Static list of devices*/
                 ]
-            }], 
+            }],
         "bridge": {
-            "username": "CC:22:3D:E3:CE:31", 
-            "name": "MyHome HomeBridge Adapter", 
-            "pin": "342-52-220", 
+            "username": "CC:22:3D:E3:CE:31",
+            "name": "MyHome HomeBridge Adapter",
+            "pin": "342-52-220",
             "port": 51826
-        }, 
-        "description": "My Fantastic Legrand MyHome System", 
+        },
+        "description": "My Fantastic Legrand MyHome System",
         "accessories": []
     }
 
@@ -44,7 +44,7 @@ Enjoy!
 Run as root:
 
     npm -g install homebridge-myhome-tng
-   
+
 Create your config.json file starting from the template (sample-config.json) and then:
 
     homebridge -U .
@@ -124,11 +124,11 @@ Only the platforms section of the config.json file should be edited, the pair co
                 }]
             }],
         "bridge": {
-            "username": "CC:22:3D:E3:CE:31", 
-            "name": "MyHome HomeBridge Adapter", 
-            "pin": "342-52-220", 
+            "username": "CC:22:3D:E3:CE:31",
+            "name": "MyHome HomeBridge Adapter",
+            "pin": "342-52-220",
             "port": 51827
-        }, 
+        },
         "description": "My MyHome Home System",
         "accessories": [
         ]
@@ -169,7 +169,7 @@ The devices section contains the list of devices that will be managed. All devic
             "frame_on": "*1*1*14##",
             "frame_off": "*1*0*14##"
             }
-    
+
     to use a Group, CEN, CEN+ or other command to turn on and off that load, using the _address_ load for the status monitor. Remember that HomeKit will think that the load has changed the status after the command even if is not true.
 
 
@@ -208,7 +208,7 @@ The devices section contains the list of devices that will be managed. All devic
 # Disclaimer
 
 I'm furnishing this software "as is". I do not provide any warranty of the item whatsoever, whether express, implied, or statutory, including, but not limited to, any warranty of merchantability or fitness for a particular purpose or any warranty that the contents of the item will be error-free.
-The development of this module is not supported by Legrand, BTicino or Apple. These vendors and me are not responsible for direct, indirect, incidental or consequential damages resulting from any defect, error or failure to perform.  
+The development of this module is not supported by Legrand, BTicino or Apple. These vendors and me are not responsible for direct, indirect, incidental or consequential damages resulting from any defect, error or failure to perform.
 
 ## Maintained fork
 
