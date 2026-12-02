@@ -209,3 +209,25 @@ The devices section contains the list of devices that will be managed. All devic
 
 I'm furnishing this software "as is". I do not provide any warranty of the item whatsoever, whether express, implied, or statutory, including, but not limited to, any warranty of merchantability or fitness for a particular purpose or any warranty that the contents of the item will be error-free.
 The development of this module is not supported by Legrand, BTicino or Apple. These vendors and me are not responsible for direct, indirect, incidental or consequential damages resulting from any defect, error or failure to perform.  
+
+## Maintained fork
+
+This fork preserves the `homebridge-myhome-tng` package name, the
+`homebridge-myhome` / `LegrandMyHome` platform registration, and accessory UUID
+generation from upstream 0.0.21. It imports the existing Raspberry Pi correction
+that recognizes `MHRelayOutlet` in the platform device list.
+
+The initial migration retains the installed runtime dependencies and deploys a
+GitHub archive pinned to a full commit SHA. `config.json`, Homebridge bridge
+identity, `persist`, and `accessories` are preserved. Before deployment, stop
+Homebridge and back up its storage directory and the complete installed plugin.
+Restore those backups with Homebridge stopped if a rollback is needed.
+
+For later npm-based installations, select an explicitly reviewed commit:
+
+```sh
+sudo npm install -g 'git+https://github.com/bbruno84/homebridge-myhome.git#<full-commit-sha>'
+```
+
+Installing `homebridge-myhome-tng` from the npm registry (including an update
+through the Homebridge UI) replaces this fork with the upstream package.

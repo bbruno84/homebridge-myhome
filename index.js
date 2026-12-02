@@ -57,7 +57,7 @@ class LegrandMyHome {
 			if (accessory.accessory == 'MHBlind') this.devices.push(new MHBlind(this.log,accessory))
 			if (accessory.accessory == 'MHBlindAdvanced') this.devices.push(new MHBlindAdvanced(this.log,accessory))
 			if (accessory.accessory == 'MHOutlet') this.devices.push(new MHRelay(this.log,accessory))
-			if (accessory.accessory == 'MHRelayLight') this.devices.push(new MHRelay(this.log,accessory))
+			if (accessory.accessory == 'MHRelayOutlet') this.devices.push(new MHRelay(this.log,accessory))
 			if (accessory.accessory == 'MHDimmer') this.devices.push(new MHDimmer(this.log,accessory))
 			if (accessory.accessory == 'MHThermostat') this.devices.push(new MHThermostat(this.log,accessory))
 			if (accessory.accessory == 'MHExternalThermometer') this.devices.push(new MHThermometer(this.log,accessory))
