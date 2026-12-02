@@ -1,6 +1,6 @@
 {
   "name": "homebridge-myhome-bbruno84",
-  "version": "0.0.22",
+  "version": "0.0.23",
   "description": "Legrand MyHome plugin for homebridge: https://github.com/nfarina/homebridge",
   "license": "MIT",
   "keywords": [
@@ -32,7 +32,7 @@
   "private": true,
   "displayName": "MyHome bbruno84 (GitHub fork)",
   "scripts": {
-    "test": "node test/run-matrix.cjs"
+    "test": "node --test test/gateway-reconnect.cjs && node test/run-matrix.cjs"
   },
   "devDependencies": {
     "homebridge1": "npm:homebridge@1.11.4",
