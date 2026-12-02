@@ -212,22 +212,24 @@ The development of this module is not supported by Legrand, BTicino or Apple. Th
 
 ## Maintained fork
 
-This fork preserves the `homebridge-myhome-tng` package name, the
-`homebridge-myhome` / `LegrandMyHome` platform registration, and accessory UUID
-generation from upstream 0.0.21. It imports the existing Raspberry Pi correction
-that recognizes `MHRelayOutlet` in the platform device list.
+This fork uses the distinct package name `homebridge-myhome-bbruno84`. It retains
+the `LegrandMyHome` platform, legacy platform registration alias, accessory UUID
+generation, and the Raspberry Pi correction that recognizes `MHRelayOutlet`.
 
-The initial migration retains the installed runtime dependencies and deploys a
-GitHub archive pinned to a full commit SHA. `config.json`, Homebridge bridge
-identity, `persist`, and `accessories` are preserved. Before deployment, stop
-Homebridge and back up its storage directory and the complete installed plugin.
-Restore those backups with Homebridge stopped if a rollback is needed.
-
-For later npm-based installations, select an explicitly reviewed commit:
+The package is marked `private: true`. Homebridge UI 4.41.0 consequently skips
+npm update checks and marks the plugin as a non-public package. Updates to this
+fork are installed from GitHub using an explicitly reviewed full commit SHA.
 
 ```sh
 sudo npm install -g 'git+https://github.com/bbruno84/homebridge-myhome.git#<full-commit-sha>'
 ```
 
-Installing `homebridge-myhome-tng` from the npm registry (including an update
-through the Homebridge UI) replaces this fork with the upstream package.
+The initial rename migration uses a verified GitHub archive and retains the
+installed runtime dependencies. With Homebridge stopped, the previous package is
+moved outside the plugin discovery directory and the renamed fork is installed.
+Only one MyHome plugin must be installed at a time.
+
+Before deployment, back up Homebridge storage and the complete installed plugin.
+Preserve `config.json`, bridge identity, `persist`, and `accessories`. Verify the
+configured accessories, HomeKit paired clients and identifier cache after restart.
+Restore the old plugin with Homebridge stopped if rollback is needed.
