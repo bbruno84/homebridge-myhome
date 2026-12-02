@@ -263,3 +263,28 @@ All fixtures in this repository are synthetic. A separate private migration lab
 checks the existing 38 accessories, accessory/service/characteristic identifiers,
 and paired-client data from an offline backup. This does not replace a final
 end-to-end test on Raspberry Pi OS with Apple Home and the physical gateway.
+
+### Per-device thermostat settings
+
+Existing `MHThermostat` entries without a `thermostat` object continue to use
+the legacy central-unit behavior. For an autonomous thermostat, add the
+profile and the installed operating mode to its device entry:
+
+```json
+{
+  "accessory": "MHThermostat",
+  "name": "Example thermostat",
+  "address": "7",
+  "thermostat": { "profile": "standalone", "mode": "heat" }
+}
+```
+
+Choose `heat` or `cool` for the zone. The mode advertised to HomeKit is fixed
+by that setting. The measured temperature, setpoint and current operating
+state are readable. Setpoint and mode writes are disabled for the standalone
+profile until the gateway's write commands have been verified. In particular,
+an idle actuator does not change the advertised fixed mode. Keep the existing
+device name and address when migrating to retain its HomeKit identifiers.
+
+Use the existing Homebridge JSON editor to set these fields. A graphical
+editor can use the same configuration through Homebridge's plugin schema.

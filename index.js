@@ -570,12 +570,23 @@ class MHThermostat {
 		
 		this.ambient = 0;
 		this.setpoint = 20;
-		this.mode = -1;
+		const settings = config.thermostat;
+		this.standalone = settings !== undefined;
+		if (this.standalone) {
+			if (settings?.profile !== 'standalone' || !['heat', 'cool'].includes(settings.mode)) {
+				throw new Error(`Invalid thermostat settings for "${this.name}": expected standalone profile and heat or cool mode`);
+			}
+			this.apiPerms = config.parent.api.hap.Perms;
+			this.fixedMode = settings.mode === 'heat'
+				? Characteristic.TargetHeatingCoolingState.HEAT
+				: Characteristic.TargetHeatingCoolingState.COOL;
+		}
 		this.state = Characteristic.TargetHeatingCoolingState.OFF;
 		this.log.info(sprintf("LegrandMyHome::MHThermostat create object: %s", this.address));
 	}
 
 	getTargetHeatingCoolingState() {
+		if (this.standalone) return this.fixedMode;
 		if (parseInt(this.setpoint,10) > parseInt(this.ambient,10)) {
 			return Characteristic.TargetHeatingCoolingState.HEAT;
 		} else if (parseInt(this.setpoint,10) < parseInt(this.ambient,10)) {
@@ -606,25 +617,27 @@ class MHThermostat {
 				callback(null);
 			});	
 
-		this.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState)
-			.on('get', (callback) => {
-				this.log.debug(sprintf("getTargetHeatingCoolingState %s = %s",this.address, this.state));
-				callback(null, this.getTargetHeatingCoolingState());
-			}).on('set', (value,callback) => {
-				this.state = value;
-				this.log.debug(sprintf("setTargetHeatingCoolingState %s = %s",this.address, this.state));
-				callback(null);
-			});			
+		const targetMode = this.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState)
+			.on('get', (callback) => callback(null, this.getTargetHeatingCoolingState()));
+		const targetTemperature = this.thermostatService.getCharacteristic(Characteristic.TargetTemperature)
+			.setProps({minValue: 15, minStep: 0.5, maxValue: 40})
+			.on('get', (callback) => callback(null, this.setpoint));
 
-		this.thermostatService.getCharacteristic(Characteristic.TargetTemperature).setProps({minValue: 15, minStep:0.5, maxValue: 40})
-			.on('set', (value, callback) => {
-				this.log.debug(sprintf("setCurrentSetpoint %s = %s",this.address, value));
-				this.mh.setSetPoint(this.address,value);
+		if (this.standalone) {
+			const { PAIRED_READ, NOTIFY } = this.apiPerms;
+			const perms = [PAIRED_READ, NOTIFY];
+			targetMode.setProps({validValues: [this.fixedMode], perms}).updateValue(this.fixedMode);
+			targetTemperature.setProps({perms});
+		} else {
+			targetMode.on('set', (value, callback) => {
+				this.state = value;
 				callback(null);
-			}).on('get', (callback) => {
-				this.log.debug(sprintf("getCurrentSetpoint %s = %s",this.address, this.setpoint));
-				callback(null, this.setpoint);
 			});
+			targetTemperature.on('set', (value, callback) => {
+				this.mh.setSetPoint(this.address, value);
+				callback(null);
+			});
+		}
 
 		this.thermostatService.getCharacteristic(Characteristic.TemperatureDisplayUnits)
 			.on('set', (value,callback) => {

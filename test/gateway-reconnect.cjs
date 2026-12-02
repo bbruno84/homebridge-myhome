@@ -128,3 +128,17 @@ test('silent sessions close and retry even if the gateway never finishes the han
   t.mock.timers.tick(5000);
   assert.equal(sockets.length, 4);
 });
+
+test('command-session WHO 4 status survives split TCP reads', t => {
+  const { client, command } = fixture(t);
+  const readings = [];
+  client.parent.onMonitor = () => {};
+  client.parent.onThermostat = (...reading) => readings.push(reading);
+  open(command);
+  command.receive('*#4*7*0*02');
+  assert.deepEqual(readings, []);
+  command.receive('15##*#4*7*14*0225*3#');
+  assert.deepEqual(readings, [[7, 'AMBIENT', 21.5]]);
+  command.receive('#');
+  assert.deepEqual(readings, [[7, 'AMBIENT', 21.5], [7, 'SETPOINT', 22.5]]);
+});

@@ -37,13 +37,14 @@ plugin.initialize(api);
 const Platform = plugin.getPlatformConstructor('LegrandMyHome');
 const log = Object.assign(() => {}, { info() {}, debug() {}, warn() {}, error() {} });
 
-function fixture() {
+function fixture(thermostat) {
   // Synthetic addresses and names only; no production configuration is required.
   const types = ['MHRelay', 'MHRelayOutlet', 'MHDimmer', 'MHBlind', 'MHBlindAdvanced',
     'MHThermostat', 'MHExternalThermometer', 'MHContactSensor', 'MHScene'];
   const devices = types.map((accessory, i) => ({ accessory, name: `Test device ${i + 1}`,
     address: accessory === 'MHThermostat' ? '1' : accessory === 'MHExternalThermometer' ? '2'
       : accessory === 'MHContactSensor' ? '3' : `0/1/${i + 1}`, scene: 4, time: 20 }));
+  if (thermostat) devices.find(d => d.accessory === 'MHThermostat').thermostat = thermostat;
   const platform = new Platform(log, { ipaddress: '127.0.0.1', port: 20000, devices }, api);
   const bridgeService = Object.create(BridgeService.prototype);
   const accessories = platform.devices.map(d => bridgeService.createHAPAccessory(plugin, d, d.name, 'LegrandMyHome'));
@@ -126,6 +127,39 @@ test('thermostat monitor updates temperature, setpoint, target mode and actuator
     assert.equal(service.getCharacteristic(C.CurrentHeatingCoolingState).value, state);
   }
   assert.deepEqual(f.frames, []);
+});
+
+test('standalone settings are per device and preserve the HomeKit service identity', async () => {
+  const legacy = fixture();
+  for (const [mode, expected] of [['heat', C.TargetHeatingCoolingState.HEAT], ['cool', C.TargetHeatingCoolingState.COOL]]) {
+    const f = fixture({ profile: 'standalone', mode });
+    const device = f.device('MHThermostat');
+    const old = legacy.device('MHThermostat');
+    assert.equal(device.UUID, old.UUID);
+    assert.equal(device.thermostatService.UUID, old.thermostatService.UUID);
+    const targetMode = device.thermostatService.getCharacteristic(C.TargetHeatingCoolingState);
+    const targetTemperature = device.thermostatService.getCharacteristic(C.TargetTemperature);
+    assert.deepEqual(targetMode.props.validValues, [expected]);
+    assert.equal(await targetMode.handleGetRequest(), expected);
+    assert(!targetMode.props.perms.includes(api.hap.Perms.PAIRED_WRITE));
+    assert(!targetTemperature.props.perms.includes(api.hap.Perms.PAIRED_WRITE));
+    assert(legacy.device('MHThermostat').thermostatService
+      .getCharacteristic(C.TargetTemperature).props.perms.includes(api.hap.Perms.PAIRED_WRITE));
+    assert.deepEqual(f.frames, []);
+  }
+});
+
+test('WHO 4 startup requests and command-session replies update HomeKit', () => {
+  const f = fixture({ profile: 'standalone', mode: 'heat' });
+  const service = f.device('MHThermostat').thermostatService;
+  f.platform.onConnect();
+  assert(f.frames.includes('*#4*1##*#4*1*19##'));
+  f.platform.controller.onCommand('*#4*1*0*0215##*#4*1*14*0225*3##*#4*1*19*0*1##');
+  assert.equal(service.getCharacteristic(C.CurrentTemperature).value, 21.5);
+  assert.equal(service.getCharacteristic(C.TargetTemperature).value, 22.5);
+  assert.equal(service.getCharacteristic(C.CurrentHeatingCoolingState).value, C.CurrentHeatingCoolingState.HEAT);
+  f.platform.controller.onMonitor('*#4*1#1*20*0##');
+  assert.equal(f.frames.at(-1), '*#4*1*19##');
 });
 
 test('contact and external thermometer events work without removed getters', () => {
