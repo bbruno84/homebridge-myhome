@@ -233,6 +233,23 @@ test('setpoint-only control uses the reported season and confirms the base setpo
   assert.throws(() => fixture({ profile: 'standalone', modes: ['heat'], setpointControl: true }));
 });
 
+test('heat-only standalone migration keeps the legacy setpoint handler', async () => {
+  const f = fixture({ profile: 'standalone', mode: 'heat', legacySetpointControl: true });
+  const service = f.device('MHThermostat').thermostatService;
+  const mode = service.getCharacteristic(C.TargetHeatingCoolingState);
+  const temperature = service.getCharacteristic(C.TargetTemperature);
+  assert.deepEqual(mode.props.validValues, [C.TargetHeatingCoolingState.OFF, C.TargetHeatingCoolingState.HEAT]);
+  assert(!mode.props.perms.includes(api.hap.Perms.PAIRED_WRITE));
+  assert.equal(await mode.handleGetRequest(), C.TargetHeatingCoolingState.HEAT);
+  f.platform.controller.onMonitor('*4*303*1##');
+  assert.equal(await mode.handleGetRequest(), C.TargetHeatingCoolingState.OFF);
+  f.platform.onConnect();
+  assert(f.frames.includes('*#4*1##*#4*1*0##*#4*1*12##*#4*1*19##'));
+  await temperature.handleSetRequest(22.5);
+  await delay(550);
+  assert(f.frames.includes('*4*40*01##*#4*#01*#14*0225*3##*#4*01*14##'));
+});
+
 test('central-4 zones use direct status reads and remain read only', () => {
   const f = fixture({ profile: 'central-4', modes: ['heat', 'off'] });
   const target = f.device('MHThermostat').thermostatService.getCharacteristic(C.TargetHeatingCoolingState);

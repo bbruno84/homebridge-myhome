@@ -727,6 +727,8 @@ class MHThermostat {
 			const { PAIRED_READ, PAIRED_WRITE, NOTIFY } = this.apiPerms;
 			const perms = [PAIRED_READ, NOTIFY];
 			targetMode.setProps({
+				minValue: Math.min(...this.targetModes),
+				maxValue: Math.max(...this.targetModes),
 				validValues: this.targetModes,
 				perms: this.thermostatProfile.modeControl ? [...perms, PAIRED_WRITE] : perms,
 			});
@@ -737,7 +739,7 @@ class MHThermostat {
 			if (this.thermostatProfile.setpointControl) {
 				targetTemperature.setProps({minValue: 5, perms: [...perms, PAIRED_WRITE]});
 				targetTemperature.on('set', (value, callback) => this.requestSetpoint(value, callback));
-			} else {
+			} else if (!this.thermostatProfile.legacySetpointControl) {
 				targetTemperature.setProps({perms});
 			}
 		} else {
@@ -745,6 +747,8 @@ class MHThermostat {
 				this.state = value;
 				callback(null);
 			});
+		}
+		if (!this.thermostatProfile || this.thermostatProfile.legacySetpointControl) {
 			targetTemperature.on('set', (value, callback) => {
 				this.mh.setSetPoint(this.address, value);
 				callback(null);

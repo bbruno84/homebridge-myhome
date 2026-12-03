@@ -296,6 +296,13 @@ reported heating or cooling mode. The plugin requires a matching manual-mode
 report and reads back the base setpoint before confirming the change. Setpoint
 writes are disabled by default and unavailable on the other explicit profiles.
 
+For an existing installation migrating to `standalone`, set
+`"legacySetpointControl": true` only if you want to retain the older plugin's
+setpoint command. This keeps the previous write behavior and status request.
+It uses the legacy command path without gateway confirmation. Using
+`"mode": "heat"` or `"mode": "cool"` displays that configured season until a
+zone mode report arrives.
+
 WHO 4 reports manual and programmed operation within a season as that season
 in HomeKit. Codes 102, 202 and 302 are protection states, distinct from OFF.
 The program command 311 does not enable automatic heating/cooling changeover.
