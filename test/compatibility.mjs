@@ -139,7 +139,7 @@ test('standalone settings are per device and preserve the HomeKit service identi
     assert.equal(device.thermostatService.UUID, old.thermostatService.UUID);
     const targetMode = device.thermostatService.getCharacteristic(C.TargetHeatingCoolingState);
     const targetTemperature = device.thermostatService.getCharacteristic(C.TargetTemperature);
-    assert.deepEqual(targetMode.props.validValues, [expected]);
+    assert.deepEqual(targetMode.props.validValues, [C.TargetHeatingCoolingState.OFF, expected]);
     assert.equal(await targetMode.handleGetRequest(), expected);
     assert(!targetMode.props.perms.includes(api.hap.Perms.PAIRED_WRITE));
     assert(!targetTemperature.props.perms.includes(api.hap.Perms.PAIRED_WRITE));
@@ -147,6 +147,28 @@ test('standalone settings are per device and preserve the HomeKit service identi
       .getCharacteristic(C.TargetTemperature).props.perms.includes(api.hap.Perms.PAIRED_WRITE));
     assert.deepEqual(f.frames, []);
   }
+});
+
+test('standalone HomeKit mode follows addressed gateway reports, not the setpoint or program', async () => {
+  const f = fixture({ profile: 'standalone', mode: 'heat-cool' });
+  const service = f.device('MHThermostat').thermostatService;
+  const target = service.getCharacteristic(C.TargetHeatingCoolingState);
+  const state = C.TargetHeatingCoolingState;
+  assert.deepEqual(target.props.validValues, [state.OFF, state.HEAT, state.COOL]);
+  await assert.rejects(target.handleGetRequest());
+  f.platform.controller.onCommand('*4*110#0220*#1##');
+  assert.equal(await target.handleGetRequest(), state.HEAT);
+  f.platform.controller.onMonitor('*#4*1*0*0230##*#4*1*12*0220*3##*#4*1*19*0*0##');
+  assert.equal(await target.handleGetRequest(), state.HEAT);
+  f.platform.controller.onMonitor('*4*111*#1##*4*210*#0##*4*210*#2##');
+  assert.equal(await target.handleGetRequest(), state.HEAT);
+  f.platform.controller.onMonitor('*4*211*#1##');
+  assert.equal(await target.handleGetRequest(), state.COOL);
+  f.platform.controller.onMonitor('*4*303*1##');
+  assert.equal(await target.handleGetRequest(), state.OFF);
+  f.platform.controller.onMonitor('*4*311*#1##');
+  await assert.rejects(target.handleGetRequest());
+  assert.deepEqual(f.frames, []);
 });
 
 test('WHO 4 startup requests and command-session replies update HomeKit', () => {

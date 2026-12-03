@@ -279,12 +279,19 @@ profile and the installed operating mode to its device entry:
 }
 ```
 
-Choose `heat` or `cool` for the zone. The mode advertised to HomeKit is fixed
-by that setting. The measured temperature, setpoint and current operating
-state are readable. Setpoint and mode writes are disabled for the standalone
-profile until the gateway's write commands have been verified. In particular,
-an idle actuator does not change the advertised fixed mode. Keep the existing
-device name and address when migrating to retain its HomeKit identifiers.
+Choose `heat`, `cool` or `heat-cool` to match the equipment in the zone.
+The plugin reads addressed WHO 4 operating-mode reports on both sessions and
+reports the matching HomeKit heating, cooling or off state. A single-season
+zone shows its configured season before the first mode report. A dual-season
+zone waits for a mode report. The operating mode is independent of the valve
+state and the difference between ambient temperature and setpoint.
+
+OpenWebNet manual or scheduled operation within a season maps to HomeKit heat
+or cool for that season. A program status alone does not establish automatic
+heating/cooling changeover, so it is not shown as HomeKit Auto. Standalone
+mode and setpoint are read-only pending verification of the gateway's write
+commands. Keep the existing device name and address to retain its HomeKit
+identifiers.
 
 Use the existing Homebridge JSON editor to set these fields. A graphical
 editor can use the same configuration through Homebridge's plugin schema.
