@@ -83,7 +83,10 @@ class LegrandMyHome {
 					accessory.finishThermostatWrite(new Error('Gateway reconnected during a thermostat change'));
 				}
 				accessory.confirmedSetpoint = undefined;
-				if (accessory.thermostatProfile?.setpointControl) accessory.reportedMode = undefined;
+				if (accessory.thermostatProfile?.setpointControl) {
+					accessory.reportedMode = undefined;
+					accessory.antifreezeDisplayedAsOff = false;
+				}
 				this.controller.getThermostatStatus(accessory.address, accessory.thermostatProfile);
 			}
 			if (accessory.contactSensorService !== undefined) this.controller.getContactState(accessory.address);
@@ -623,12 +626,13 @@ class MHThermostat {
 		if (mode === undefined) return; // A report from a different addressing context.
 		const value = this.homeKitModes[mode];
 		const supported = this.targetModes.includes(value);
-		// A protection report has no corresponding HomeKit mode. Keep the last
-		// compatible mode (or the configured season) on the legacy read path.
-		if (!supported && this.thermostatProfile.legacySetpointControl) return;
+		const displayAntifreezeAsOff = code === 102 && this.thermostatProfile.antifreezeAsOff;
+		// Keep the last compatible mode on the legacy read path for unmapped reports.
+		if (!supported && !displayAntifreezeAsOff && this.thermostatProfile.legacySetpointControl) return;
+		this.antifreezeDisplayedAsOff = displayAntifreezeAsOff;
 		this.reportedMode = supported ? value : null;
 		this.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState)
-			.updateValue(this.reportedMode ?? new Error('Unsupported or unknown thermostat mode'));
+			.updateValue(this.getTargetHeatingCoolingState() ?? new Error('Unsupported or unknown thermostat mode'));
 
 		const pending = this.pendingThermostatWrite;
 		if (!pending) return;
@@ -680,6 +684,7 @@ class MHThermostat {
 
 	getTargetHeatingCoolingState() {
 		if (this.thermostatProfile) {
+			if (this.antifreezeDisplayedAsOff) return this.homeKitModes.off;
 			return this.reportedMode === undefined ? this.configuredMode : this.reportedMode;
 		}
 		if (parseInt(this.setpoint,10) > parseInt(this.ambient,10)) {

@@ -198,6 +198,37 @@ test('central-99 mode writes use the confirmed base setpoint and wait for centra
   assert.equal(await target.handleGetRequest(), state.OFF);
 });
 
+test('antifreeze can display as off without changing heating activity or confirming an off write', async () => {
+  const standalone = fixture({ profile: 'standalone', modes: ['off', 'heat'], legacySetpointControl: true, antifreezeAsOff: true });
+  const service = standalone.device('MHThermostat').thermostatService;
+  const state = C.TargetHeatingCoolingState;
+  const target = service.getCharacteristic(state);
+  standalone.platform.controller.onMonitor('*4*202*1##');
+  await assert.rejects(target.handleGetRequest());
+  standalone.platform.controller.onMonitor('*4*102*1##*#4*1*12*0070*3##*#4*1*19*0*1##');
+  assert.equal(await target.handleGetRequest(), state.OFF);
+  assert.equal(await service.getCharacteristic(C.CurrentHeatingCoolingState).handleGetRequest(), state.HEAT);
+  assert.equal(await service.getCharacteristic(C.TargetTemperature).handleGetRequest(), 7);
+  assert.deepEqual(standalone.frames, []);
+  standalone.platform.controller.onMonitor('*4*1*1##');
+  assert.equal(await target.handleGetRequest(), state.HEAT);
+  assert.throws(() => fixture({ profile: 'standalone', modes: ['heat'], antifreezeAsOff: true }));
+
+  const central = fixture({ profile: 'central-99', modes: ['off', 'heat'], antifreezeAsOff: true, modeControl: true });
+  const centralTarget = central.device('MHThermostat').thermostatService.getCharacteristic(state);
+  central.platform.controller.sendThermostatMode = frame => { central.frames.push(frame); return true; };
+  central.platform.controller.onMonitor('*4*102*#1##');
+  assert.equal(await centralTarget.handleGetRequest(), state.OFF);
+  let confirmed = false;
+  const off = centralTarget.handleSetRequest(state.OFF).then(() => { confirmed = true; });
+  assert.deepEqual(central.frames, ['*4*303*#1##']);
+  central.platform.controller.onMonitor('*4*102*#1##');
+  await Promise.resolve();
+  assert.equal(confirmed, false);
+  central.platform.controller.onMonitor('*4*103*#1##');
+  await off;
+});
+
 test('setpoint-only control uses the reported season and confirms the base setpoint', async () => {
   const f = fixture({ profile: 'central-99', modes: ['off', 'heat', 'cool'], setpointControl: true });
   const service = f.device('MHThermostat').thermostatService;

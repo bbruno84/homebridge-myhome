@@ -305,6 +305,11 @@ zone mode report arrives.
 
 WHO 4 reports manual and programmed operation within a season as that season
 in HomeKit. Codes 102, 202 and 302 are protection states, distinct from OFF.
+To show heating antifreeze (WHO 4 code 102) as Off in HomeKit, set
+`"antifreezeAsOff": true` on a zone whose modes include `off`. The setting is
+off by default. It affects the displayed target mode only. Actual heating
+activity and setpoint are still reported, and a HomeKit Off command still
+requires a WHO 4 Off confirmation if mode writes are enabled.
 The program command 311 does not enable automatic heating/cooling changeover.
 HomeKit Auto is not offered by these profiles.
 
