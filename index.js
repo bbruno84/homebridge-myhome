@@ -622,7 +622,11 @@ class MHThermostat {
 		const mode = modeFromReport(this.thermostatProfile, code, throughCentral);
 		if (mode === undefined) return; // A report from a different addressing context.
 		const value = this.homeKitModes[mode];
-		this.reportedMode = this.targetModes.includes(value) ? value : null;
+		const supported = this.targetModes.includes(value);
+		// A protection report has no corresponding HomeKit mode. Keep the last
+		// compatible mode (or the configured season) on the legacy read path.
+		if (!supported && this.thermostatProfile.legacySetpointControl) return;
+		this.reportedMode = supported ? value : null;
 		this.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState)
 			.updateValue(this.reportedMode ?? new Error('Unsupported or unknown thermostat mode'));
 
@@ -715,7 +719,7 @@ class MHThermostat {
 				callback(null, mode);
 			});
 		const targetTemperature = this.thermostatService.getCharacteristic(Characteristic.TargetTemperature)
-			.setProps({minValue: 15, minStep: 0.5, maxValue: 40})
+			.setProps({minValue: this.thermostatProfile?.legacySetpointControl ? 5 : 15, minStep: 0.5, maxValue: 40})
 			.on('get', (callback) => {
 				if (this.thermostatProfile?.setpointControl && this.confirmedSetpoint === undefined) {
 					return callback(new Error('Thermostat setpoint unavailable'));

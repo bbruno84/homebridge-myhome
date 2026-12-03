@@ -241,7 +241,12 @@ test('heat-only standalone migration keeps the legacy setpoint handler', async (
   assert.deepEqual(mode.props.validValues, [C.TargetHeatingCoolingState.OFF, C.TargetHeatingCoolingState.HEAT]);
   assert(!mode.props.perms.includes(api.hap.Perms.PAIRED_WRITE));
   assert.equal(await mode.handleGetRequest(), C.TargetHeatingCoolingState.HEAT);
+  f.platform.controller.onMonitor('*4*102*1##*#4*1*12*0070*3##');
+  assert.equal(await mode.handleGetRequest(), C.TargetHeatingCoolingState.HEAT);
+  assert.equal(await temperature.handleGetRequest(), 7);
   f.platform.controller.onMonitor('*4*303*1##');
+  assert.equal(await mode.handleGetRequest(), C.TargetHeatingCoolingState.OFF);
+  f.platform.controller.onMonitor('*4*102*1##');
   assert.equal(await mode.handleGetRequest(), C.TargetHeatingCoolingState.OFF);
   f.platform.onConnect();
   assert(f.frames.includes('*#4*1##*#4*1*0##*#4*1*12##*#4*1*19##'));
