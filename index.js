@@ -195,7 +195,7 @@ class LegrandMyHome {
 					accessory.hasEffectiveSetpoint = true;
 					if (!accessory.thermostatProfile?.setpointControl) accessory.updateSetpoint(_level);
 				}
-				if (_measure == "HEATING") {
+				if (_measure == "HEATING" && (!accessory.thermostatProfile || accessory.thermostatProfile.modes.includes('heat'))) {
 					if (_level == true) {
 						accessory.state = Characteristic.CurrentHeatingCoolingState.HEAT;
 					} else {
@@ -207,7 +207,7 @@ class LegrandMyHome {
 						accessory.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState).updateValue(accessory.getTargetHeatingCoolingState());
 					}
 				}
-				if (_measure == "COOLING") {
+				if (_measure == "COOLING" && (!accessory.thermostatProfile || accessory.thermostatProfile.modes.includes('cool'))) {
 					if (_level == true) {
 						accessory.state = Characteristic.CurrentHeatingCoolingState.COOL;
 					} else {
@@ -704,7 +704,7 @@ class MHThermostat {
 				callback(null, this.ambient);
 			});
 
-		this.thermostatService.getCharacteristic(Characteristic.CurrentHeatingCoolingState)
+		const currentMode = this.thermostatService.getCharacteristic(Characteristic.CurrentHeatingCoolingState)
 			.on('get', (callback) => {
 				this.log.debug(sprintf("getCurrentHeatingCoolingState %s = %s",this.address, this.state));
 				callback(null, this.state);
@@ -730,6 +730,11 @@ class MHThermostat {
 		if (this.thermostatProfile) {
 			const { PAIRED_READ, PAIRED_WRITE, NOTIFY } = this.apiPerms;
 			const perms = [PAIRED_READ, NOTIFY];
+			const { OFF, HEAT, COOL } = Characteristic.CurrentHeatingCoolingState;
+			const currentValues = [OFF];
+			if (this.thermostatProfile.modes.includes('heat')) currentValues.push(HEAT);
+			if (this.thermostatProfile.modes.includes('cool')) currentValues.push(COOL);
+			currentMode.setProps({ minValue: OFF, maxValue: Math.max(...currentValues), validValues: currentValues });
 			targetMode.setProps({
 				minValue: Math.min(...this.targetModes),
 				maxValue: Math.max(...this.targetModes),

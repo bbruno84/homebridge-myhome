@@ -1,6 +1,6 @@
 {
   "name": "homebridge-myhome-bbruno84",
-  "version": "0.0.25",
+  "version": "0.0.26",
   "description": "Legrand MyHome plugin for homebridge: https://github.com/nfarina/homebridge",
   "license": "MIT",
   "keywords": [

@@ -237,8 +237,14 @@ test('heat-only standalone migration keeps the legacy setpoint handler', async (
   const f = fixture({ profile: 'standalone', mode: 'heat', legacySetpointControl: true });
   const service = f.device('MHThermostat').thermostatService;
   const mode = service.getCharacteristic(C.TargetHeatingCoolingState);
+  const currentMode = service.getCharacteristic(C.CurrentHeatingCoolingState);
   const temperature = service.getCharacteristic(C.TargetTemperature);
   assert.deepEqual(mode.props.validValues, [C.TargetHeatingCoolingState.OFF, C.TargetHeatingCoolingState.HEAT]);
+  assert.deepEqual(currentMode.props.validValues, [C.CurrentHeatingCoolingState.OFF, C.CurrentHeatingCoolingState.HEAT]);
+  f.platform.controller.onMonitor('*#4*1*19*1*0##');
+  assert.equal(await currentMode.handleGetRequest(), C.CurrentHeatingCoolingState.OFF);
+  f.platform.controller.onMonitor('*#4*1*19*0*1##');
+  assert.equal(await currentMode.handleGetRequest(), C.CurrentHeatingCoolingState.HEAT);
   assert(!mode.props.perms.includes(api.hap.Perms.PAIRED_WRITE));
   assert.equal(await mode.handleGetRequest(), C.TargetHeatingCoolingState.HEAT);
   f.platform.controller.onMonitor('*4*102*1##*#4*1*12*0070*3##');
