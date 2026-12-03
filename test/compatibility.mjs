@@ -156,26 +156,62 @@ test('standalone HomeKit mode follows addressed gateway reports, not the setpoin
   const state = C.TargetHeatingCoolingState;
   assert.deepEqual(target.props.validValues, [state.OFF, state.HEAT, state.COOL]);
   await assert.rejects(target.handleGetRequest());
-  f.platform.controller.onCommand('*4*110#0220*#1##');
+  f.platform.controller.onCommand('*4*1*1##');
   assert.equal(await target.handleGetRequest(), state.HEAT);
   f.platform.controller.onMonitor('*#4*1*0*0230##*#4*1*12*0220*3##*#4*1*19*0*0##');
   assert.equal(await target.handleGetRequest(), state.HEAT);
   f.platform.controller.onMonitor('*4*111*#1##*4*210*#0##*4*210*#2##');
   assert.equal(await target.handleGetRequest(), state.HEAT);
-  f.platform.controller.onMonitor('*4*211*#1##');
+  f.platform.controller.onMonitor('*4*0*1##');
   assert.equal(await target.handleGetRequest(), state.COOL);
   f.platform.controller.onMonitor('*4*303*1##');
   assert.equal(await target.handleGetRequest(), state.OFF);
-  f.platform.controller.onMonitor('*4*311*#1##');
+  f.platform.controller.onMonitor('*4*311*1##');
   await assert.rejects(target.handleGetRequest());
   assert.deepEqual(f.frames, []);
+});
+
+test('central-99 mode writes use the confirmed base setpoint and wait for central status', async () => {
+  const f = fixture({ profile: 'central-99', modes: ['off', 'heat', 'cool'], modeControl: true });
+  const target = f.device('MHThermostat').thermostatService.getCharacteristic(C.TargetHeatingCoolingState);
+  const state = C.TargetHeatingCoolingState;
+  f.platform.controller.sendThermostatMode = frame => { f.frames.push(frame); return true; };
+  f.platform.onConnect();
+  assert(f.frames.includes('*#4*1*0##*#4*1*12##*#4*1*19##*#4*#1##*#4*1*14##'));
+  await assert.rejects(target.handleSetRequest(state.HEAT));
+  f.platform.controller.onCommand('*#4*1*14*0220*3##*#4*1*12*0230*3##');
+  let confirmed = false;
+  const heat = target.handleSetRequest(state.HEAT).then(() => { confirmed = true; });
+  assert.equal(f.frames.at(-1), '*#4*#1*#14*0220*1##');
+  f.platform.controller.onCommand('*#*1##');
+  f.platform.controller.onMonitor('*4*1*1##');
+  await Promise.resolve();
+  assert.equal(confirmed, false);
+  f.platform.controller.onMonitor('*4*110#0220*#1##');
+  await heat;
+  assert.equal(await target.handleGetRequest(), state.HEAT);
+
+  const off = target.handleSetRequest(state.OFF);
+  assert.equal(f.frames.at(-1), '*4*303*#1##');
+  f.platform.controller.onMonitor('*4*103*#1##');
+  await off;
+  assert.equal(await target.handleGetRequest(), state.OFF);
+});
+
+test('central-4 zones use direct status reads and remain read only', () => {
+  const f = fixture({ profile: 'central-4', modes: ['heat', 'off'] });
+  const target = f.device('MHThermostat').thermostatService.getCharacteristic(C.TargetHeatingCoolingState);
+  assert(!target.props.perms.includes(api.hap.Perms.PAIRED_WRITE));
+  f.platform.onConnect();
+  assert(f.frames.includes('*#4*1*0##*#4*1*12##*#4*1*19##'));
+  assert.throws(() => fixture({ profile: 'central-4', modes: ['heat'], modeControl: true }));
 });
 
 test('WHO 4 startup requests and command-session replies update HomeKit', () => {
   const f = fixture({ profile: 'standalone', mode: 'heat' });
   const service = f.device('MHThermostat').thermostatService;
   f.platform.onConnect();
-  assert(f.frames.includes('*#4*1##*#4*1*19##'));
+  assert(f.frames.includes('*#4*1*0##*#4*1*12##*#4*1*19##'));
   f.platform.controller.onCommand('*#4*1*0*0215##*#4*1*14*0225*3##*#4*1*19*0*1##');
   assert.equal(service.getCharacteristic(C.CurrentTemperature).value, 21.5);
   assert.equal(service.getCharacteristic(C.TargetTemperature).value, 22.5);

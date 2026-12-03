@@ -264,34 +264,41 @@ checks the existing 38 accessories, accessory/service/characteristic identifiers
 and paired-client data from an offline backup. This does not replace a final
 end-to-end test on Raspberry Pi OS with Apple Home and the physical gateway.
 
-### Per-device thermostat settings
+### WHO 4 thermostat configuration
 
-Existing `MHThermostat` entries without a `thermostat` object continue to use
-the legacy central-unit behavior. For an autonomous thermostat, add the
-profile and the installed operating mode to its device entry:
+Configure the topology and HomeKit modes in each existing `MHThermostat`
+device. Keep the original name and address to preserve its HomeKit identity.
 
 ```json
 {
   "accessory": "MHThermostat",
   "name": "Example thermostat",
   "address": "7",
-  "thermostat": { "profile": "standalone", "mode": "heat" }
+  "thermostat": { "profile": "standalone", "modes": ["heat", "off"] }
 }
 ```
 
-Choose `heat`, `cool` or `heat-cool` to match the equipment in the zone.
-The plugin reads addressed WHO 4 operating-mode reports on both sessions and
-reports the matching HomeKit heating, cooling or off state. A single-season
-zone shows its configured season before the first mode report. A dual-season
-zone waits for a mode report. The operating mode is independent of the valve
-state and the difference between ambient temperature and setpoint.
+| Profile | Status reads | Optional mode writes |
+| --- | --- | --- |
+| `standalone` | Direct zone dimensions 0, 12 and 19. Mode reports from the direct zone. | Read-only. |
+| `central-99` | Direct zone dimensions 0, 12 and 19, plus the mode read at `#Z`. Mode reports use `#Z`. With writes enabled, also reads the base setpoint (dimension 14). | With `"modeControl": true`, OFF uses WHAT 303. Heat or cool use dimension 14 with the last confirmed base setpoint and M 1 or 2. |
+| `central-4` | Direct dimensions 0, 12 and 19 and direct mode reports for an individual zone. | Read-only. The central panel itself is not a zone control. |
 
-OpenWebNet manual or scheduled operation within a season maps to HomeKit heat
-or cool for that season. A program status alone does not establish automatic
-heating/cooling changeover, so it is not shown as HomeKit Auto. Standalone
-mode and setpoint are read-only pending verification of the gateway's write
-commands. Keep the existing device name and address to retain its HomeKit
-identifiers.
+Select any nonempty subset of `off`, `heat` and `cool` in `modes`.
+A mode request with writes enabled requires both gateway sessions to be ready and
+a matching mode report for the zone. If the gateway is busy or disconnected
+the write is rejected rather than queued. Setpoint controls for these explicit
+profiles are read-only.
 
-Use the existing Homebridge JSON editor to set these fields. A graphical
-editor can use the same configuration through Homebridge's plugin schema.
+WHO 4 reports manual and programmed operation within a season as that season
+in HomeKit. Codes 102, 202 and 302 are protection states, distinct from OFF.
+The program command 311 does not enable automatic heating/cooling changeover.
+HomeKit Auto is not offered by these profiles.
+
+Devices without a `thermostat` object keep the legacy behavior. Earlier
+`thermostat.mode` values (`heat`, `cool`, `heat-cool`) are still accepted for
+compatibility. New entries should use `modes`; these wait for an actual mode
+report before presenting a status. Use the existing Homebridge JSON editor
+to configure the fields.
+
+[Official Legrand WHO 4 specification](https://developer.legrand.com/uploads/2019/12/WHO_4.pdf)

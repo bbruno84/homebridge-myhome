@@ -1,5 +1,6 @@
 var path = require("path");	
 var mh = require(path.join(__dirname,'/lib/mhclient'));
+const { thermostatProfile, modeFromReport, modeCommand } = require('./lib/thermostat-profile');
 var sprintf = require("sprintf-js").sprintf, Promise = require('promise');
 var events = require('events'), util = require('util'), fs = require('fs');
 var Accessory, Characteristic, Service, UUIDGen;
@@ -77,7 +78,10 @@ class LegrandMyHome {
 
 	onConnect() {
 		this.devices.forEach(function (accessory) {
-			if (accessory.thermostatService !== undefined) this.controller.getThermostatStatus(accessory.address);
+			if (accessory.thermostatService !== undefined) {
+				accessory.confirmedSetpoint = undefined;
+				this.controller.getThermostatStatus(accessory.address, accessory.thermostatProfile);
+			}
 			if (accessory.contactSensorService !== undefined) this.controller.getContactState(accessory.address);
 			if (accessory.windowCoveringPlusService !== undefined) this.controller.getAdvancedBlindSate(accessory.address);
 		}.bind(this));
@@ -170,22 +174,25 @@ class LegrandMyHome {
 		}.bind(this));
 	}
 
-	onThermostat(_address,_measure,_level) {
+	onThermostat(_address,_measure,_level, throughCentral) {
 		this.devices.forEach(function(accessory) {
 			if (accessory.address == _address && accessory.thermostatService !== undefined) {
-				if (_measure === 'MODE' && accessory.standalone) {
-					accessory.updateOperatingMode(_level);
+				if (_measure === 'MODE' && accessory.thermostatProfile) {
+					accessory.updateOperatingMode(_level, throughCentral);
 				}
 				if (_measure == "AMBIENT") {
 					accessory.ambient = _level;
 					accessory.thermostatService.getCharacteristic(Characteristic.CurrentTemperature).updateValue(accessory.ambient);
 				}
-				if (_measure == "SETPOINT") {
-					accessory.setpoint = _level;
-					accessory.thermostatService.getCharacteristic(Characteristic.TargetTemperature).updateValue(accessory.setpoint);
-					if (!accessory.standalone) {
-						accessory.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState).updateValue(accessory.getTargetHeatingCoolingState());
+				if (_measure === 'BASE_SETPOINT') {
+					accessory.confirmedSetpoint = _level;
+					if (!accessory.hasEffectiveSetpoint || !accessory.thermostatProfile) {
+						accessory.updateSetpoint(_level);
 					}
+				}
+				if (_measure === 'SETPOINT') {
+					accessory.hasEffectiveSetpoint = true;
+					accessory.updateSetpoint(_level);
 				}
 				if (_measure == "HEATING") {
 					if (_level == true) {
@@ -195,7 +202,7 @@ class LegrandMyHome {
 							accessory.state = Characteristic.CurrentHeatingCoolingState.OFF;
 					}
 					accessory.thermostatService.getCharacteristic(Characteristic.CurrentHeatingCoolingState).updateValue(accessory.state);
-					if (!accessory.standalone) {
+					if (!accessory.thermostatProfile) {
 						accessory.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState).updateValue(accessory.getTargetHeatingCoolingState());
 					}
 				}
@@ -207,7 +214,7 @@ class LegrandMyHome {
 							accessory.state = Characteristic.CurrentHeatingCoolingState.OFF;
 					}
 					accessory.thermostatService.getCharacteristic(Characteristic.CurrentHeatingCoolingState).updateValue(accessory.state);
-					if (!accessory.standalone) {
+					if (!accessory.thermostatProfile) {
 						accessory.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState).updateValue(accessory.getTargetHeatingCoolingState());
 					}
 				}
@@ -579,40 +586,64 @@ class MHThermostat {
 		
 		this.ambient = 0;
 		this.setpoint = 20;
-		const settings = config.thermostat;
-		this.standalone = settings !== undefined;
-		if (this.standalone) {
-			if (settings?.profile !== 'standalone' || !['heat', 'cool', 'heat-cool'].includes(settings.mode)) {
-				throw new Error(`Invalid thermostat settings for "${this.name}": expected standalone profile and heat, cool or heat-cool mode`);
-			}
+		if (config.thermostat !== undefined) {
+			this.thermostatProfile = thermostatProfile(config.thermostat, this.address);
 			this.apiPerms = config.parent.api.hap.Perms;
 			const { HEAT, COOL, OFF } = Characteristic.TargetHeatingCoolingState;
-			this.targetModes = [OFF];
-			if (settings.mode !== 'cool') this.targetModes.push(HEAT);
-			if (settings.mode !== 'heat') this.targetModes.push(COOL);
-			this.configuredMode = settings.mode === 'heat-cool' ? undefined : this.targetModes[1];
+			this.homeKitModes = { heat: HEAT, cool: COOL, off: OFF };
+			this.targetModes = this.thermostatProfile.modes.map(mode => this.homeKitModes[mode]);
+			this.configuredMode = this.homeKitModes[this.thermostatProfile.initialMode];
 		}
 		this.state = Characteristic.TargetHeatingCoolingState.OFF;
 		this.log.info(sprintf("LegrandMyHome::MHThermostat create object: %s", this.address));
 	}
 
-	updateOperatingMode(code) {
-		const { HEAT, COOL, OFF } = Characteristic.TargetHeatingCoolingState;
-		const mode = [1, 110, 111].includes(code) ? HEAT
-			: [0, 210, 211].includes(code) ? COOL
-			: [103, 203, 303].includes(code) ? OFF
-			: undefined;
-		// Codes such as antifreeze and return-to-program have no direct HomeKit mode.
-		if (!this.targetModes.includes(mode)) {
-			this.log.debug(`Thermostat ${this.address} reported WHO 4 mode ${code}, outside the HomeKit profile`);
+	updateSetpoint(value) {
+		this.setpoint = value;
+		this.thermostatService.getCharacteristic(Characteristic.TargetTemperature).updateValue(value);
+		if (!this.thermostatProfile) {
+			this.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState)
+				.updateValue(this.getTargetHeatingCoolingState());
 		}
-		this.reportedMode = this.targetModes.includes(mode) ? mode : null;
+	}
+
+	updateOperatingMode(code, throughCentral) {
+		const mode = modeFromReport(this.thermostatProfile, code, throughCentral);
+		if (mode === undefined) return; // A report from a different addressing context.
+		const value = this.homeKitModes[mode];
+		this.reportedMode = this.targetModes.includes(value) ? value : null;
 		this.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState)
 			.updateValue(this.reportedMode ?? new Error('Unsupported or unknown thermostat mode'));
+
+		if (this.pendingMode?.mode === mode) {
+			clearTimeout(this.pendingMode.timeout);
+			const { callback } = this.pendingMode;
+			this.pendingMode = undefined;
+			callback(null);
+		}
+	}
+
+	requestOperatingMode(value, callback) {
+		if (this.pendingMode) return callback(new Error('A thermostat mode change is already pending'));
+		const mode = this.thermostatProfile.modes.find(mode => this.homeKitModes[mode] === value);
+		if (mode && this.reportedMode === value) return callback(null);
+		try {
+			const frame = modeCommand(this.thermostatProfile, mode, this.confirmedSetpoint);
+			if (!this.mh.sendThermostatMode(frame)) {
+				return callback(new Error('Gateway is disconnected or busy'));
+			}
+			const timeout = setTimeout(() => {
+				this.pendingMode = undefined;
+				callback(new Error('Thermostat mode was not confirmed'));
+			}, 4000);
+			this.pendingMode = { mode, callback, timeout };
+		} catch (error) {
+			callback(error);
+		}
 	}
 
 	getTargetHeatingCoolingState() {
-		if (this.standalone) {
+		if (this.thermostatProfile) {
 			return this.reportedMode === undefined ? this.configuredMode : this.reportedMode;
 		}
 		if (parseInt(this.setpoint,10) > parseInt(this.ambient,10)) {
@@ -655,10 +686,16 @@ class MHThermostat {
 			.setProps({minValue: 15, minStep: 0.5, maxValue: 40})
 			.on('get', (callback) => callback(null, this.setpoint));
 
-		if (this.standalone) {
-			const { PAIRED_READ, NOTIFY } = this.apiPerms;
+		if (this.thermostatProfile) {
+			const { PAIRED_READ, PAIRED_WRITE, NOTIFY } = this.apiPerms;
 			const perms = [PAIRED_READ, NOTIFY];
-			targetMode.setProps({validValues: this.targetModes, perms});
+			targetMode.setProps({
+				validValues: this.targetModes,
+				perms: this.thermostatProfile.modeControl ? [...perms, PAIRED_WRITE] : perms,
+			});
+			if (this.thermostatProfile.modeControl) {
+				targetMode.on('set', (value, callback) => this.requestOperatingMode(value, callback));
+			}
 			if (this.configuredMode !== undefined) targetMode.updateValue(this.configuredMode);
 			targetTemperature.setProps({perms});
 		} else {

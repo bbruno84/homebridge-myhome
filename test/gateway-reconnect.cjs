@@ -140,5 +140,27 @@ test('command-session WHO 4 status survives split TCP reads', t => {
   command.receive('15##*#4*7*14*0225*3#');
   assert.deepEqual(readings, [[7, 'AMBIENT', 21.5]]);
   command.receive('#');
-  assert.deepEqual(readings, [[7, 'AMBIENT', 21.5], [7, 'SETPOINT', 22.5]]);
+  assert.deepEqual(readings, [[7, 'AMBIENT', 21.5], [7, 'BASE_SETPOINT', 22.5]]);
+});
+
+test('thermostat mode commands are sent only on a ready, idle gateway', t => {
+  const { client, command, monitor, sockets } = fixture(t);
+  const off = '*4*303*#7##';
+  open(command);
+  assert.equal(client.sendThermostatMode(off), false);
+
+  open(monitor);
+  client.getThermostatStatus(7);
+  assert.equal(client.sendThermostatMode(off), false);
+  drain(t, 3);
+  assert.equal(client.sendThermostatMode(off), true);
+  assert.equal(command.sent.filter(frame => frame === off).length, 1);
+
+  command.destroy();
+  assert.equal(client.sendThermostatMode(off), false);
+  t.mock.timers.tick(5000);
+  const retry = sockets[2];
+  open(retry);
+  drain(t, 3);
+  assert(!retry.sent.includes(off));
 });
