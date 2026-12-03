@@ -1,6 +1,6 @@
 var path = require("path");	
 var mh = require(path.join(__dirname,'/lib/mhclient'));
-const { thermostatProfile, modeFromReport, modeCommand } = require('./lib/thermostat-profile');
+const { thermostatProfile, modeFromReport, modeCommand, manualSetpointCommand } = require('./lib/thermostat-profile');
 var sprintf = require("sprintf-js").sprintf, Promise = require('promise');
 var events = require('events'), util = require('util'), fs = require('fs');
 var Accessory, Characteristic, Service, UUIDGen;
@@ -79,7 +79,11 @@ class LegrandMyHome {
 	onConnect() {
 		this.devices.forEach(function (accessory) {
 			if (accessory.thermostatService !== undefined) {
+				if (accessory.pendingThermostatWrite) {
+					accessory.finishThermostatWrite(new Error('Gateway reconnected during a thermostat change'));
+				}
 				accessory.confirmedSetpoint = undefined;
+				if (accessory.thermostatProfile?.setpointControl) accessory.reportedMode = undefined;
 				this.controller.getThermostatStatus(accessory.address, accessory.thermostatProfile);
 			}
 			if (accessory.contactSensorService !== undefined) this.controller.getContactState(accessory.address);
@@ -185,14 +189,11 @@ class LegrandMyHome {
 					accessory.thermostatService.getCharacteristic(Characteristic.CurrentTemperature).updateValue(accessory.ambient);
 				}
 				if (_measure === 'BASE_SETPOINT') {
-					accessory.confirmedSetpoint = _level;
-					if (!accessory.hasEffectiveSetpoint || !accessory.thermostatProfile) {
-						accessory.updateSetpoint(_level);
-					}
+					accessory.updateBaseSetpoint(_level);
 				}
 				if (_measure === 'SETPOINT') {
 					accessory.hasEffectiveSetpoint = true;
-					accessory.updateSetpoint(_level);
+					if (!accessory.thermostatProfile?.setpointControl) accessory.updateSetpoint(_level);
 				}
 				if (_measure == "HEATING") {
 					if (_level == true) {
@@ -607,6 +608,16 @@ class MHThermostat {
 		}
 	}
 
+	updateBaseSetpoint(value) {
+		this.confirmedSetpoint = value;
+		if (this.thermostatProfile?.setpointControl || !this.hasEffectiveSetpoint || !this.thermostatProfile) {
+			this.updateSetpoint(value);
+		}
+		if (this.pendingThermostatWrite?.manualConfirmed && this.pendingThermostatWrite.setpoint === value) {
+			this.finishThermostatWrite();
+		}
+	}
+
 	updateOperatingMode(code, throughCentral) {
 		const mode = modeFromReport(this.thermostatProfile, code, throughCentral);
 		if (mode === undefined) return; // A report from a different addressing context.
@@ -615,31 +626,52 @@ class MHThermostat {
 		this.thermostatService.getCharacteristic(Characteristic.TargetHeatingCoolingState)
 			.updateValue(this.reportedMode ?? new Error('Unsupported or unknown thermostat mode'));
 
-		if (this.pendingMode?.mode === mode) {
-			clearTimeout(this.pendingMode.timeout);
-			const { callback } = this.pendingMode;
-			this.pendingMode = undefined;
-			callback(null);
+		const pending = this.pendingThermostatWrite;
+		if (!pending) return;
+		if (pending.setpoint === undefined) {
+			if (pending.mode === mode) this.finishThermostatWrite();
+		} else {
+			const manualConfirmed = code === (pending.mode === 'heat' ? 110 : 210);
+			if (manualConfirmed && !pending.manualConfirmed) this.mh.getThermostatBaseSetpoint(this.address);
+			pending.manualConfirmed = manualConfirmed;
 		}
 	}
 
 	requestOperatingMode(value, callback) {
-		if (this.pendingMode) return callback(new Error('A thermostat mode change is already pending'));
+		if (this.pendingThermostatWrite) return callback(new Error('A thermostat change is already pending'));
 		const mode = this.thermostatProfile.modes.find(mode => this.homeKitModes[mode] === value);
 		if (mode && this.reportedMode === value) return callback(null);
 		try {
-			const frame = modeCommand(this.thermostatProfile, mode, this.confirmedSetpoint);
-			if (!this.mh.sendThermostatMode(frame)) {
-				return callback(new Error('Gateway is disconnected or busy'));
-			}
-			const timeout = setTimeout(() => {
-				this.pendingMode = undefined;
-				callback(new Error('Thermostat mode was not confirmed'));
-			}, 4000);
-			this.pendingMode = { mode, callback, timeout };
+			this.writeThermostat(modeCommand(this.thermostatProfile, mode, this.confirmedSetpoint), { mode }, callback);
 		} catch (error) {
 			callback(error);
 		}
+	}
+
+	requestSetpoint(value, callback) {
+		if (this.pendingThermostatWrite) return callback(new Error('A thermostat change is already pending'));
+		const mode = ['heat', 'cool'].find(mode => this.homeKitModes[mode] === this.reportedMode);
+		if (!mode) return callback(new Error('A confirmed heating or cooling mode is required to change the setpoint'));
+		if (value === this.confirmedSetpoint) return callback(null);
+		try {
+			const frame = manualSetpointCommand(this.thermostatProfile.zone, mode, value);
+			this.writeThermostat(frame, { mode, setpoint: value }, callback);
+		} catch (error) {
+			callback(error);
+		}
+	}
+
+	writeThermostat(frame, pending, callback) {
+		if (!this.mh.sendThermostatMode(frame)) return callback(new Error('Gateway is disconnected or busy'));
+		const timeout = setTimeout(() => this.finishThermostatWrite(new Error('Thermostat change was not confirmed')), 4000);
+		this.pendingThermostatWrite = { ...pending, callback, timeout };
+	}
+
+	finishThermostatWrite(error = null) {
+		const { callback, timeout } = this.pendingThermostatWrite;
+		clearTimeout(timeout);
+		this.pendingThermostatWrite = undefined;
+		callback(error);
 	}
 
 	getTargetHeatingCoolingState() {
@@ -684,7 +716,12 @@ class MHThermostat {
 			});
 		const targetTemperature = this.thermostatService.getCharacteristic(Characteristic.TargetTemperature)
 			.setProps({minValue: 15, minStep: 0.5, maxValue: 40})
-			.on('get', (callback) => callback(null, this.setpoint));
+			.on('get', (callback) => {
+				if (this.thermostatProfile?.setpointControl && this.confirmedSetpoint === undefined) {
+					return callback(new Error('Thermostat setpoint unavailable'));
+				}
+				callback(null, this.setpoint);
+			});
 
 		if (this.thermostatProfile) {
 			const { PAIRED_READ, PAIRED_WRITE, NOTIFY } = this.apiPerms;
@@ -697,7 +734,12 @@ class MHThermostat {
 				targetMode.on('set', (value, callback) => this.requestOperatingMode(value, callback));
 			}
 			if (this.configuredMode !== undefined) targetMode.updateValue(this.configuredMode);
-			targetTemperature.setProps({perms});
+			if (this.thermostatProfile.setpointControl) {
+				targetTemperature.setProps({minValue: 5, perms: [...perms, PAIRED_WRITE]});
+				targetTemperature.on('set', (value, callback) => this.requestSetpoint(value, callback));
+			} else {
+				targetTemperature.setProps({perms});
+			}
 		} else {
 			targetMode.on('set', (value, callback) => {
 				this.state = value;

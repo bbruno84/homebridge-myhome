@@ -287,8 +287,14 @@ device. Keep the original name and address to preserve its HomeKit identity.
 Select any nonempty subset of `off`, `heat` and `cool` in `modes`.
 A mode request with writes enabled requires both gateway sessions to be ready and
 a matching mode report for the zone. If the gateway is busy or disconnected
-the write is rejected rather than queued. Setpoint controls for these explicit
-profiles are read-only.
+the write is rejected rather than queued.
+
+Set `"setpointControl": true` on a `central-99` zone to allow changing the
+base setpoint from HomeKit (5–40 °C in 0.5 °C steps). This setting is independent
+of `modeControl`. WHO 4 applies the setpoint in manual operation, using the
+reported heating or cooling mode. The plugin requires a matching manual-mode
+report and reads back the base setpoint before confirming the change. Setpoint
+writes are disabled by default and unavailable on the other explicit profiles.
 
 WHO 4 reports manual and programmed operation within a season as that season
 in HomeKit. Codes 102, 202 and 302 are protection states, distinct from OFF.

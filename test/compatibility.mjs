@@ -198,6 +198,41 @@ test('central-99 mode writes use the confirmed base setpoint and wait for centra
   assert.equal(await target.handleGetRequest(), state.OFF);
 });
 
+test('setpoint-only control uses the reported season and confirms the base setpoint', async () => {
+  const f = fixture({ profile: 'central-99', modes: ['off', 'heat', 'cool'], setpointControl: true });
+  const service = f.device('MHThermostat').thermostatService;
+  const temperature = service.getCharacteristic(C.TargetTemperature);
+  const mode = service.getCharacteristic(C.TargetHeatingCoolingState);
+  const controller = f.platform.controller;
+  controller.sendThermostatMode = frame => { f.frames.push(frame); return true; };
+  assert(!mode.props.perms.includes(api.hap.Perms.PAIRED_WRITE));
+  assert(temperature.props.perms.includes(api.hap.Perms.PAIRED_WRITE));
+  await assert.rejects(temperature.handleGetRequest());
+  await assert.rejects(temperature.handleSetRequest(22));
+  controller.onMonitor('*4*211*#1##*#4*1*14*0240*3##*#4*1*12*0250*3##');
+  assert.equal(await temperature.handleGetRequest(), 24);
+
+  let confirmed = false;
+  const write = temperature.handleSetRequest(22.5).then(() => { confirmed = true; });
+  assert.equal(f.frames.at(-1), '*#4*#1*#14*0225*2##');
+  controller.onCommand('*#*1##');
+  controller.onMonitor('*#4*1*12*0225*3##*4*210*#2##');
+  assert.equal(f.frames.at(-1), '*#4*#1*#14*0225*2##');
+  controller.onMonitor('*4*210*#1##');
+  assert.equal(f.frames.at(-1), '*#4*1*14##');
+  controller.onCommand('*#4*1*14*0230*3##');
+  await Promise.resolve();
+  assert.equal(confirmed, false);
+  controller.onCommand('*#4*1*14*0225*3##');
+  await write;
+  assert.equal(await temperature.handleGetRequest(), 22.5);
+  assert.equal(await mode.handleGetRequest(), C.TargetHeatingCoolingState.COOL);
+
+  controller.onMonitor('*4*203*#1##');
+  await assert.rejects(temperature.handleSetRequest(23));
+  assert.throws(() => fixture({ profile: 'standalone', modes: ['heat'], setpointControl: true }));
+});
+
 test('central-4 zones use direct status reads and remain read only', () => {
   const f = fixture({ profile: 'central-4', modes: ['heat', 'off'] });
   const target = f.device('MHThermostat').thermostatService.getCharacteristic(C.TargetHeatingCoolingState);
