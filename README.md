@@ -294,7 +294,13 @@ base setpoint from HomeKit (5–40 °C in 0.5 °C steps). This setting is indepe
 of `modeControl`. WHO 4 applies the setpoint in manual operation, using the
 reported heating or cooling mode. The plugin requires a matching manual-mode
 report and reads back the base setpoint before confirming the change. Setpoint
-writes are disabled by default and unavailable on the other explicit profiles.
+writes are disabled by default and unavailable on `central-4`.
+
+For `standalone`, `"setpointControl": true` enables the direct zone setpoint
+command. With a confirmed heating or cooling mode and a known local offset,
+the plugin writes the setpoint adjusted for that offset and waits for the
+effective setpoint from the zone before confirming. The two setpoint control
+options are mutually exclusive.
 
 For an existing installation migrating to `standalone`, set
 `"legacySetpointControl": true` only if you want to retain the older plugin's

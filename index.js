@@ -1,6 +1,6 @@
 var path = require("path");	
 var mh = require(path.join(__dirname,'/lib/mhclient'));
-const { thermostatProfile, modeFromReport, modeCommand, manualSetpointCommand } = require('./lib/thermostat-profile');
+const { thermostatProfile, modeFromReport, modeCommand, manualSetpointCommand, directSetpointCommand } = require('./lib/thermostat-profile');
 var sprintf = require("sprintf-js").sprintf, Promise = require('promise');
 var events = require('events'), util = require('util'), fs = require('fs');
 var Accessory, Characteristic, Service, UUIDGen;
@@ -86,6 +86,8 @@ class LegrandMyHome {
 				if (accessory.thermostatProfile?.setpointControl) {
 					accessory.reportedMode = undefined;
 					accessory.antifreezeDisplayedAsOff = false;
+					accessory.hasEffectiveSetpoint = false;
+					accessory.localOffset = undefined;
 				}
 				this.controller.getThermostatStatus(accessory.address, accessory.thermostatProfile);
 			}
@@ -195,8 +197,10 @@ class LegrandMyHome {
 					accessory.updateBaseSetpoint(_level);
 				}
 				if (_measure === 'SETPOINT') {
-					accessory.hasEffectiveSetpoint = true;
-					if (!accessory.thermostatProfile?.setpointControl) accessory.updateSetpoint(_level);
+					accessory.updateEffectiveSetpoint(_level);
+				}
+				if (_measure === 'LOCAL_OFFSET') {
+					accessory.localOffset = _level;
 				}
 				if (_measure == "HEATING" && (!accessory.thermostatProfile || accessory.thermostatProfile.modes.includes('heat'))) {
 					if (_level == true) {
@@ -613,10 +617,21 @@ class MHThermostat {
 
 	updateBaseSetpoint(value) {
 		this.confirmedSetpoint = value;
-		if (this.thermostatProfile?.setpointControl || !this.hasEffectiveSetpoint || !this.thermostatProfile) {
+		if ((this.thermostatProfile?.setpointControl && this.thermostatProfile.topology === 'central-99') ||
+			!this.hasEffectiveSetpoint || !this.thermostatProfile) {
 			this.updateSetpoint(value);
 		}
 		if (this.pendingThermostatWrite?.manualConfirmed && this.pendingThermostatWrite.setpoint === value) {
+			this.finishThermostatWrite();
+		}
+	}
+
+	updateEffectiveSetpoint(value) {
+		this.hasEffectiveSetpoint = true;
+		if (!(this.thermostatProfile?.topology === 'central-99' && this.thermostatProfile.setpointControl)) {
+			this.updateSetpoint(value);
+		}
+		if (this.pendingThermostatWrite?.direct && this.pendingThermostatWrite.setpoint === value) {
 			this.finishThermostatWrite();
 		}
 	}
@@ -638,7 +653,7 @@ class MHThermostat {
 		if (!pending) return;
 		if (pending.setpoint === undefined) {
 			if (pending.mode === mode) this.finishThermostatWrite();
-		} else {
+	} else if (!pending.direct) {
 			const manualConfirmed = code === (pending.mode === 'heat' ? 110 : 210);
 			if (manualConfirmed && !pending.manualConfirmed) this.mh.getThermostatBaseSetpoint(this.address);
 			pending.manualConfirmed = manualConfirmed;
@@ -660,6 +675,17 @@ class MHThermostat {
 		if (this.pendingThermostatWrite) return callback(new Error('A thermostat change is already pending'));
 		const mode = ['heat', 'cool'].find(mode => this.homeKitModes[mode] === this.reportedMode);
 		if (!mode) return callback(new Error('A confirmed heating or cooling mode is required to change the setpoint'));
+		if (this.thermostatProfile.topology === 'standalone') {
+			if (!Number.isFinite(this.localOffset)) return callback(new Error('Thermostat local offset unavailable'));
+			if (this.hasEffectiveSetpoint && value === this.setpoint) return callback(null);
+			try {
+				const frame = directSetpointCommand(this.thermostatProfile.zone, value - this.localOffset);
+				this.writeThermostat(frame, { direct: true, setpoint: value }, callback);
+			} catch (error) {
+				callback(error);
+			}
+			return;
+		}
 		if (value === this.confirmedSetpoint) return callback(null);
 		try {
 			const frame = manualSetpointCommand(this.thermostatProfile.zone, mode, value);
@@ -726,7 +752,8 @@ class MHThermostat {
 		const targetTemperature = this.thermostatService.getCharacteristic(Characteristic.TargetTemperature)
 			.setProps({minValue: this.thermostatProfile?.legacySetpointControl ? 5 : 15, minStep: 0.5, maxValue: 40})
 			.on('get', (callback) => {
-				if (this.thermostatProfile?.setpointControl && this.confirmedSetpoint === undefined) {
+				if (this.thermostatProfile?.setpointControl && this.confirmedSetpoint === undefined &&
+					(this.thermostatProfile.topology === 'central-99' || !this.hasEffectiveSetpoint)) {
 					return callback(new Error('Thermostat setpoint unavailable'));
 				}
 				callback(null, this.setpoint);

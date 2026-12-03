@@ -261,7 +261,37 @@ test('setpoint-only control uses the reported season and confirms the base setpo
 
   controller.onMonitor('*4*203*#1##');
   await assert.rejects(temperature.handleSetRequest(23));
-  assert.throws(() => fixture({ profile: 'standalone', modes: ['heat'], setpointControl: true }));
+  assert.throws(() => fixture({ profile: 'central-4', modes: ['heat'], setpointControl: true }));
+});
+
+test('standalone setpoint uses the direct address and confirms the effective temperature', async () => {
+  const f = fixture({ profile: 'standalone', modes: ['off', 'heat'], setpointControl: true, antifreezeAsOff: true });
+  const service = f.device('MHThermostat').thermostatService;
+  const target = service.getCharacteristic(C.TargetTemperature);
+  const controller = f.platform.controller;
+  controller.sendThermostatMode = frame => { f.frames.push(frame); return true; };
+  f.platform.onConnect();
+  assert(f.frames.some(frame => frame.includes('*#4*1*13##')));
+  controller.onMonitor('*4*1*1##*#4*1*12*0190*3##*#4*1*14*0200*3##');
+  assert.equal(await target.handleGetRequest(), 19);
+  await assert.rejects(target.handleSetRequest(19.5));
+  controller.onCommand('*#4*1*13*11##');
+
+  let confirmed = false;
+  const write = target.handleSetRequest(19.5).then(() => { confirmed = true; });
+  assert.equal(f.frames.at(-1), '*#4*1*#14*0205*3##');
+  controller.onCommand('*#*1##*#4*1*14*0205*3##');
+  controller.onMonitor('*#4*2*12*0195*3##');
+  await Promise.resolve();
+  assert.equal(confirmed, false);
+  assert.equal(await target.handleGetRequest(), 19);
+  controller.onMonitor('*#4*1*12*0195*3##');
+  await write;
+  assert.equal(await target.handleGetRequest(), 19.5);
+
+  controller.onMonitor('*4*102*1##');
+  await assert.rejects(target.handleSetRequest(20));
+  assert.throws(() => fixture({ profile: 'standalone', modes: ['heat'], setpointControl: true, legacySetpointControl: true }));
 });
 
 test('heat-only standalone migration keeps the legacy setpoint handler', async () => {
