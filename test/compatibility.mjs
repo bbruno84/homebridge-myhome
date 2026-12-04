@@ -25,6 +25,7 @@ const api = new HomebridgeAPI();
 const { Characteristic: C, Service: S } = api.hap;
 api.hap.Bridge.prototype.publish = () => { throw new Error('Test blocked HomeKit publication'); };
 const { MyHomeClient } = require(path.join(root, 'lib', 'mhclient.js'));
+const { thermostatProfile } = require(path.join(root, 'lib', 'thermostat-profile.js'));
 MyHomeClient.prototype.start = function () {
   this.testFrames = [];
   this.command = { send: frame => this.testFrames.push(frame) };
@@ -212,7 +213,7 @@ test('antifreeze can display as off without changing heating activity or confirm
   assert.deepEqual(standalone.frames, []);
   standalone.platform.controller.onMonitor('*4*1*1##');
   assert.equal(await target.handleGetRequest(), state.HEAT);
-  assert.throws(() => fixture({ profile: 'standalone', modes: ['heat'], antifreezeAsOff: true }));
+  assert.throws(() => thermostatProfile({ profile: 'standalone', modes: ['heat'], antifreezeAsOff: true }, '1'));
 
   const central = fixture({ profile: 'central-99', modes: ['off', 'heat'], antifreezeAsOff: true, modeControl: true });
   const centralTarget = central.device('MHThermostat').thermostatService.getCharacteristic(state);
@@ -261,7 +262,7 @@ test('setpoint-only control uses the reported season and confirms the base setpo
 
   controller.onMonitor('*4*203*#1##');
   await assert.rejects(temperature.handleSetRequest(23));
-  assert.throws(() => fixture({ profile: 'central-4', modes: ['heat'], setpointControl: true }));
+  assert.throws(() => thermostatProfile({ profile: 'central-4', modes: ['heat'], setpointControl: true }, '1'));
 });
 
 test('standalone setpoint uses the direct address and confirms the effective temperature', async () => {
@@ -291,7 +292,7 @@ test('standalone setpoint uses the direct address and confirms the effective tem
 
   controller.onMonitor('*4*102*1##');
   await assert.rejects(target.handleSetRequest(20));
-  assert.throws(() => fixture({ profile: 'standalone', modes: ['heat'], setpointControl: true, legacySetpointControl: true }));
+  assert.throws(() => thermostatProfile({ profile: 'standalone', modes: ['heat'], setpointControl: true, legacySetpointControl: true }, '1'));
 });
 
 test('heat-only standalone migration keeps the legacy setpoint handler', async () => {
@@ -328,7 +329,19 @@ test('central-4 zones use direct status reads and remain read only', () => {
   assert(!target.props.perms.includes(api.hap.Perms.PAIRED_WRITE));
   f.platform.onConnect();
   assert(f.frames.includes('*#4*1*0##*#4*1*12##*#4*1*19##'));
-  assert.throws(() => fixture({ profile: 'central-4', modes: ['heat'], modeControl: true }));
+  assert.throws(() => thermostatProfile({ profile: 'central-4', modes: ['heat'], modeControl: true }, '1'));
+});
+
+test('incomplete thermostat settings from the UI leave the accessory available without writes', () => {
+  const f = fixture({ profile: 'standalone', setpointControl: true });
+  assert.equal(f.accessories.length, 9);
+  const service = f.device('MHThermostat').thermostatService;
+  for (const characteristic of [C.TargetTemperature, C.TargetHeatingCoolingState]) {
+    const target = service.getCharacteristic(characteristic);
+    assert(!target.props.perms.includes(api.hap.Perms.PAIRED_WRITE));
+    assert.equal(target.listenerCount('set'), 0);
+  }
+  assert.deepEqual(f.frames, []);
 });
 
 test('WHO 4 startup requests and command-session replies update HomeKit', () => {

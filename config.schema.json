@@ -1,0 +1,247 @@
+{
+  "pluginAlias": "LegrandMyHome",
+  "pluginType": "platform",
+  "singular": false,
+  "schema": {
+    "type": "object",
+    "required": ["ipaddress", "port", "devices"],
+    "properties": {
+      "name": {
+        "title": "Platform name",
+        "type": "string"
+      },
+      "ipaddress": {
+        "title": "Gateway address",
+        "type": "string",
+        "minLength": 1,
+        "description": "IP address or hostname of the MyHome gateway."
+      },
+      "port": {
+        "title": "OpenWebNet port",
+        "type": "integer",
+        "default": 20000,
+        "minimum": 1,
+        "maximum": 65535
+      },
+      "ownpassword": {
+        "title": "OpenWebNet password",
+        "type": "string"
+      },
+      "discovery": {
+        "type": "boolean"
+      },
+      "devices": {
+        "title": "Devices",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["accessory", "name", "address"],
+          "properties": {
+            "accessory": {
+              "title": "Device type",
+              "type": "string",
+              "oneOf": [
+                { "title": "Light relay", "enum": ["MHRelay"] },
+                { "title": "Outlet", "enum": ["MHOutlet"] },
+                { "title": "Outlet (existing relay type)", "enum": ["MHRelayOutlet"] },
+                { "title": "Dimmer", "enum": ["MHDimmer"] },
+                { "title": "Blind (timed)", "enum": ["MHBlind"] },
+                { "title": "Blind (with position feedback)", "enum": ["MHBlindAdvanced"] },
+                { "title": "Thermostat", "enum": ["MHThermostat"] },
+                { "title": "Temperature probe", "enum": ["MHExternalThermometer"] },
+                { "title": "Contact sensor", "enum": ["MHContactSensor"] },
+                { "title": "Scene", "enum": ["MHScene"] }
+              ]
+            },
+            "name": {
+              "title": "Accessory name",
+              "type": "string",
+              "minLength": 1
+            },
+            "address": {
+              "title": "MyHome address",
+              "type": "string",
+              "minLength": 1,
+              "description": "For lights, outlets and blinds use B/A/PL (for example 0/1/5). For a thermostat use its zone number. Keep the existing address to preserve its HomeKit identity."
+            },
+            "frame_on": {
+              "title": "Custom ON frame",
+              "type": "string"
+            },
+            "frame_off": {
+              "title": "Custom OFF frame",
+              "type": "string"
+            },
+            "time": {
+              "title": "Blind travel time (seconds)",
+              "type": "number",
+              "minimum": 0
+            },
+            "timeAdjust": {
+              "title": "Blind timing correction (%)",
+              "type": "number"
+            },
+            "scene": {
+              "title": "Scene number",
+              "type": ["string", "integer"]
+            },
+            "thermostat": {
+              "title": "Thermostat settings",
+              "type": "object",
+              "properties": {
+                "profile": {
+                  "title": "Installation type",
+                  "description": "Leave blank to keep the original thermostat behavior.",
+                  "type": "string",
+                  "oneOf": [
+                    { "title": "Standalone thermostat", "enum": ["standalone"] },
+                    { "title": "99-zone central unit", "enum": ["central-99"] },
+                    { "title": "4-zone central unit", "enum": ["central-4"] }
+                  ]
+                },
+                "modes": {
+                  "title": "Available modes",
+                  "description": "Select the modes this zone supports. Use Off and Heat for a heating-only zone.",
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "oneOf": [
+                      { "title": "Off", "enum": ["off"] },
+                      { "title": "Heat", "enum": ["heat"] },
+                      { "title": "Cool", "enum": ["cool"] }
+                    ]
+                  }
+                },
+                "mode": {
+                  "title": "Existing mode preset",
+                  "description": "Used only when Available modes is empty. Heat and Cool presets also show that season until a report arrives.",
+                  "type": "string",
+                  "oneOf": [
+                    { "title": "Off and Heat", "enum": ["heat"] },
+                    { "title": "Off and Cool", "enum": ["cool"] },
+                    { "title": "Off, Heat and Cool", "enum": ["heat-cool"] }
+                  ]
+                },
+                "setpointControl": {
+                  "title": "Change setpoint from HomeKit",
+                  "description": "Waits for the gateway to confirm a new setpoint. For standalone thermostats and 99-zone central units.",
+                  "type": "boolean"
+                },
+                "modeControl": {
+                  "title": "Change operating mode from HomeKit",
+                  "description": "Allows mode writes for a zone controlled by a 99-zone central unit.",
+                  "type": "boolean"
+                },
+                "antifreezeAsOff": {
+                  "title": "Show antifreeze as Off",
+                  "description": "Requires Off in Available modes or in the existing preset. Frost protection remains active.",
+                  "type": "boolean"
+                },
+                "legacySetpointControl": {
+                  "title": "Use the old setpoint command",
+                  "description": "For existing standalone installations. Use only if the confirmed setpoint option is disabled.",
+                  "type": "boolean"
+                }
+              },
+              "allOf": [
+                {
+                  "if": { "required": ["profile"] },
+                  "then": { "anyOf": [{ "required": ["modes"] }, { "required": ["mode"] }] }
+                },
+                {
+                  "if": { "required": ["setpointControl"], "properties": { "setpointControl": { "const": true } } },
+                  "then": { "required": ["profile"], "properties": { "profile": { "enum": ["standalone", "central-99"] }, "legacySetpointControl": { "const": false } } }
+                },
+                {
+                  "if": { "required": ["modeControl"], "properties": { "modeControl": { "const": true } } },
+                  "then": { "required": ["profile"], "properties": { "profile": { "const": "central-99" } } }
+                },
+                {
+                  "if": { "required": ["legacySetpointControl"], "properties": { "legacySetpointControl": { "const": true } } },
+                  "then": { "required": ["profile"], "properties": { "profile": { "const": "standalone" } } }
+                },
+                {
+                  "if": { "required": ["antifreezeAsOff"], "properties": { "antifreezeAsOff": { "const": true } } },
+                  "then": { "if": { "required": ["modes"] }, "then": { "properties": { "modes": { "contains": { "const": "off" } } } } }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "layout": [
+    "name",
+    "ipaddress",
+    { "key": "port", "type": "number" },
+    { "key": "ownpassword", "type": "password" },
+    {
+      "key": "devices",
+      "type": "tabarray",
+      "title": "{{ value.name || 'New device' }}",
+      "listItems": 0,
+      "items": [
+        "devices[].accessory",
+        "devices[].name",
+        "devices[].address",
+        {
+          "key": "devices[].frame_on",
+          "condition": { "functionBody": "return ['MHRelay', 'MHOutlet', 'MHRelayOutlet'].includes(model.devices[arrayIndices[0]]?.accessory);" }
+        },
+        {
+          "key": "devices[].frame_off",
+          "condition": { "functionBody": "return ['MHRelay', 'MHOutlet', 'MHRelayOutlet'].includes(model.devices[arrayIndices[0]]?.accessory);" }
+        },
+        {
+          "key": "devices[].time",
+          "condition": { "functionBody": "return model.devices[arrayIndices[0]]?.accessory === 'MHBlind';" }
+        },
+        {
+          "key": "devices[].timeAdjust",
+          "condition": { "functionBody": "return model.devices[arrayIndices[0]]?.accessory === 'MHBlind';" }
+        },
+        {
+          "key": "devices[].scene",
+          "condition": { "functionBody": "return model.devices[arrayIndices[0]]?.accessory === 'MHScene';" }
+        },
+        {
+          "key": "devices[].thermostat.profile",
+          "condition": { "functionBody": "return model.devices[arrayIndices[0]]?.accessory === 'MHThermostat';" }
+        },
+        {
+          "key": "devices[].thermostat.modes",
+          "type": "checkboxes",
+          "titleMap": [
+            { "name": "Off", "value": "off" },
+            { "name": "Heat", "value": "heat" },
+            { "name": "Cool", "value": "cool" }
+          ],
+          "condition": { "functionBody": "return model.devices[arrayIndices[0]]?.accessory === 'MHThermostat' && !!model.devices[arrayIndices[0]]?.thermostat?.profile;" }
+        },
+        {
+          "key": "devices[].thermostat.mode",
+          "condition": { "functionBody": "return model.devices[arrayIndices[0]]?.accessory === 'MHThermostat' && !!model.devices[arrayIndices[0]]?.thermostat?.profile;" }
+        },
+        {
+          "key": "devices[].thermostat.setpointControl",
+          "condition": { "functionBody": "return model.devices[arrayIndices[0]]?.accessory === 'MHThermostat' && ['standalone', 'central-99'].includes(model.devices[arrayIndices[0]]?.thermostat?.profile);" }
+        },
+        {
+          "key": "devices[].thermostat.modeControl",
+          "condition": { "functionBody": "return model.devices[arrayIndices[0]]?.accessory === 'MHThermostat' && model.devices[arrayIndices[0]]?.thermostat?.profile === 'central-99';" }
+        },
+        {
+          "key": "devices[].thermostat.antifreezeAsOff",
+          "condition": { "functionBody": "return model.devices[arrayIndices[0]]?.accessory === 'MHThermostat' && !!model.devices[arrayIndices[0]]?.thermostat?.profile;" }
+        },
+        {
+          "key": "devices[].thermostat.legacySetpointControl",
+          "condition": { "functionBody": "return model.devices[arrayIndices[0]]?.accessory === 'MHThermostat' && model.devices[arrayIndices[0]]?.thermostat?.profile === 'standalone';" }
+        }
+      ]
+    }
+  ]
+}

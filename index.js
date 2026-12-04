@@ -594,9 +594,16 @@ class MHThermostat {
 		
 		this.ambient = 0;
 		this.setpoint = 20;
+		this.apiPerms = config.parent.api.hap.Perms;
 		if (config.thermostat !== undefined) {
-			this.thermostatProfile = thermostatProfile(config.thermostat, this.address);
-			this.apiPerms = config.parent.api.hap.Perms;
+			try {
+				this.thermostatProfile = thermostatProfile(config.thermostat, this.address);
+			} catch (error) {
+				this.invalidThermostatProfile = true;
+				this.log.warn(`Thermostat "${this.name}" has invalid settings and is read-only. ${error.message}`);
+			}
+		}
+		if (this.thermostatProfile) {
 			const { HEAT, COOL, OFF } = Characteristic.TargetHeatingCoolingState;
 			this.homeKitModes = { heat: HEAT, cool: COOL, off: OFF };
 			this.targetModes = this.thermostatProfile.modes.map(mode => this.homeKitModes[mode]);
@@ -783,13 +790,18 @@ class MHThermostat {
 			} else if (!this.thermostatProfile.legacySetpointControl) {
 				targetTemperature.setProps({perms});
 			}
+		} else if (this.invalidThermostatProfile) {
+			const { PAIRED_READ, NOTIFY } = this.apiPerms;
+			const perms = [PAIRED_READ, NOTIFY];
+			targetMode.setProps({perms});
+			targetTemperature.setProps({perms});
 		} else {
 			targetMode.on('set', (value, callback) => {
 				this.state = value;
 				callback(null);
 			});
 		}
-		if (!this.thermostatProfile || this.thermostatProfile.legacySetpointControl) {
+		if (!this.invalidThermostatProfile && (!this.thermostatProfile || this.thermostatProfile.legacySetpointControl)) {
 			targetTemperature.on('set', (value, callback) => {
 				this.mh.setSetPoint(this.address, value);
 				callback(null);

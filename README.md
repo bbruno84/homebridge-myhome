@@ -88,6 +88,18 @@ Sample log is:
 
 ## Configuration
 
+In Homebridge UI, open **Plugins**, then **Plugin Config** for the MyHome fork.
+Enter the gateway address, port and OpenWebNet password. The **Devices** tabs
+let you add devices, edit their MyHome addresses and configure options for each
+device type. Keep existing accessory names and addresses when editing settings
+to preserve their HomeKit identity.
+
+For a thermostat, select its installation type and available modes. Leave the
+installation type blank to keep the original behavior. The form also exposes
+setpoint control, antifreeze display and legacy settings where applicable. A
+thermostat with invalid settings remains visible in read-only mode and logs the
+validation error. The JSON editor is still available for manual configuration.
+
 Only the platforms section of the config.json file should be edited, the pair code and the port in bridge section can be ignored in most of the cases. A little sample:
 
     {
@@ -322,7 +334,7 @@ HomeKit Auto is not offered by these profiles.
 Devices without a `thermostat` object keep the legacy behavior. Earlier
 `thermostat.mode` values (`heat`, `cool`, `heat-cool`) are still accepted for
 compatibility. New entries should use `modes`; these wait for an actual mode
-report before presenting a status. Use the existing Homebridge JSON editor
-to configure the fields.
+report before presenting a status. Configure these fields from **Plugin Config**
+or the Homebridge JSON editor.
 
 [Official Legrand WHO 4 specification](https://developer.legrand.com/uploads/2019/12/WHO_4.pdf)
