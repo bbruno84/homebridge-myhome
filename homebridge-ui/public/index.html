@@ -1,0 +1,43 @@
+<style>
+  .myhome-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem;
+    align-items: end;
+    margin-bottom: 1rem;
+  }
+  .myhome-toolbar > label {
+    flex: 1 1 12rem;
+    margin: 0;
+  }
+  .myhome-list {
+    max-height: 24rem;
+    overflow-y: auto;
+  }
+  .myhome-list button {
+    overflow-wrap: anywhere;
+  }
+</style>
+<section id="device-list">
+  <div class="myhome-toolbar">
+    <label id="gateway-field" hidden>Gateway
+      <select class="form-select" id="gateway"></select>
+    </label>
+    <button class="btn btn-outline-primary" type="button" id="gateway-settings">Gateway settings</button>
+    <button class="btn btn-outline-primary" type="button" id="add-gateway">Add gateway</button>
+    <button class="btn btn-outline-primary" type="button" id="full-settings">Full configuration</button>
+  </div>
+  <div class="myhome-toolbar">
+    <label>Search devices
+      <input class="form-control" type="search" id="search" autocomplete="off" placeholder="Name or MyHome address">
+    </label>
+    <label>Device type
+      <select class="form-select" id="filter"></select>
+    </label>
+    <button class="btn btn-primary" type="button" id="add-device">Add device</button>
+  </div>
+  <p class="text-body-secondary mb-2" id="device-count" role="status"></p>
+  <div class="list-group myhome-list" id="results"></div>
+</section>
+<p id="setup-error" class="text-danger" role="alert" hidden></p>
+<script src="devices.js"></script>

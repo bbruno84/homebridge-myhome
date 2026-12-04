@@ -2,6 +2,7 @@
   "pluginAlias": "LegrandMyHome",
   "pluginType": "platform",
   "singular": false,
+  "customUi": true,
   "schema": {
     "type": "object",
     "required": ["ipaddress", "port", "devices"],

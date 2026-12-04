@@ -1,0 +1,170 @@
+/* global homebridge */
+(async () => {
+    const list = document.getElementById('device-list');
+    const gateway = document.getElementById('gateway');
+    const search = document.getElementById('search');
+    const filter = document.getElementById('filter');
+    const results = document.getElementById('results');
+    const count = document.getElementById('device-count');
+    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    const [config, formSchema] = await Promise.all([
+        homebridge.getPluginConfig(),
+        homebridge.getPluginConfigSchema(),
+    ]);
+    const defaults = { platform: formSchema.pluginAlias, port: 20000, devices: [] };
+    const blocks = config.length ? config : [defaults];
+    const gatewaySchema = {
+        type: 'object',
+        properties: Object.fromEntries(Object.entries(formSchema.schema.properties).filter(([key]) => key !== 'devices')),
+        required: ['ipaddress', 'port'],
+    };
+    const gatewayLayout = formSchema.layout.filter(field => field.key !== 'devices');
+    const devicesSchema = formSchema.schema.properties.devices;
+    const deviceTypes = new Map(devicesSchema.items.properties.accessory.oneOf.map(item => [item.enum[0], item.title]));
+    const deviceLayout = formSchema.layout.find(section => section.key === 'devices').items.map(field => {
+        if (typeof field === 'string') return field.replace(/^devices\[\]\./, '');
+        const converted = { ...field, key: field.key.replace(/^devices\[\]\./, '') };
+        if (field.condition) {
+            converted.condition = {
+                functionBody: field.condition.functionBody.replaceAll('model.devices[arrayIndices[0]]?', 'model'),
+            };
+        }
+        return converted;
+    });
+    let selected = 0;
+    let activeForm;
+
+    const typeLabel = type => deviceTypes.get(type) || type || 'Unknown type';
+    const currentBlock = () => blocks[selected];
+    const currentDevices = () => currentBlock().devices ?? [];
+    const normalize = value => String(value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+
+    function render() {
+        const devices = currentDevices();
+        const configured = blocks.some(block => block.ipaddress);
+        document.getElementById('add-device').disabled = !configured;
+        document.getElementById('add-gateway').hidden = !configured;
+        const previousFilter = filter.value;
+        const types = [...new Set(devices.map(device => device.accessory))];
+        types.sort((a, b) => collator.compare(typeLabel(a), typeLabel(b)));
+        filter.replaceChildren(new Option('All types', ''), ...types.map(type => new Option(typeLabel(type), type)));
+        if (types.includes(previousFilter)) filter.value = previousFilter;
+        const query = normalize(search.value.trim());
+        const visible = devices.map((device, index) => ({ device, index })).filter(({ device }) =>
+            (!filter.value || filter.value === device.accessory) &&
+            [device.name, device.address].some(value => normalize(value).includes(query)));
+        visible.sort((a, b) => collator.compare(a.device.name, b.device.name));
+        count.textContent = visible.length + ' of ' + devices.length + ' devices';
+        const rows = visible.map(({ device, index }) => {
+            const row = document.createElement('button');
+            row.className = 'list-group-item list-group-item-action d-flex flex-wrap justify-content-between gap-2';
+            row.type = 'button';
+            const name = document.createElement('span');
+            name.className = 'fw-semibold text-start';
+            name.textContent = device.name || 'Unnamed device';
+            const details = document.createElement('small');
+            details.className = 'text-body-secondary text-start';
+            details.textContent = [typeLabel(device.accessory), device.address].filter(Boolean).join(' · ');
+            row.append(name, details);
+            row.addEventListener('click', () => editDevice(index));
+            return row;
+        });
+        if (!rows.length) {
+            const message = document.createElement('p');
+            message.className = 'text-body-secondary';
+            message.textContent = devices.length ? 'No devices match the search.' : 'No devices configured.';
+            rows.push(message);
+        }
+        results.replaceChildren(...rows);
+        homebridge.fixScrollHeight();
+    }
+
+    function refreshGateways() {
+        gateway.replaceChildren(...blocks.map((block, index) =>
+            new Option(block.name || block.ipaddress || 'New gateway', index)));
+        gateway.value = selected;
+        document.getElementById('gateway-field').hidden = blocks.length < 2;
+    }
+
+    function closeForm() {
+        activeForm.end();
+        activeForm = undefined;
+        list.hidden = false;
+        if (blocks.some(block => block.ipaddress)) homebridge.enableSaveButton();
+        refreshGateways();
+        render();
+    }
+
+    function edit(schema, fields, data, apply, index = selected) {
+        homebridge.disableSaveButton();
+        list.hidden = true;
+        activeForm = homebridge.createForm({ schema, layout: fields }, structuredClone(data), 'Apply', 'Back');
+        activeForm.onCancel(closeForm);
+        activeForm.onSubmit(async updated => {
+            try {
+                const next = blocks.slice();
+                next[index] = apply(updated);
+                await homebridge.updatePluginConfig(next);
+                blocks[index] = next[index];
+                selected = index;
+                closeForm();
+            } catch (error) {
+                homebridge.toast.error(error.message || 'Could not update the configuration.');
+            }
+        });
+        homebridge.fixScrollHeight();
+    }
+
+    function editDevice(index) {
+        const original = currentDevices()[index] ?? {};
+        edit(devicesSchema.items, deviceLayout, original, changes => {
+            const devices = currentDevices().slice();
+            const updated = { ...original, ...changes };
+            // Form data omits cleared optional fields.
+            for (const key of Object.keys(devicesSchema.items.properties)) {
+                if (!Object.hasOwn(changes, key)) delete updated[key];
+            }
+            if (!updated.accessory || !updated.name?.trim() || !String(updated.address ?? '').trim()) {
+                throw new Error('Enter the device type, name and MyHome address.');
+            }
+            devices[index] = updated;
+            return { ...currentBlock(), devices };
+        });
+    }
+
+    function editGateway(index) {
+        const original = blocks[index] ?? defaults;
+        edit(gatewaySchema, gatewayLayout, original, changes => {
+            if (!changes.ipaddress?.trim() || !Number.isInteger(changes.port) || changes.port < 1 || changes.port > 65535) {
+                throw new Error('Enter the gateway address and a valid OpenWebNet port.');
+            }
+            return { ...original, ...changes, ownpassword: changes.ownpassword ?? '' };
+        }, index);
+    }
+
+    search.addEventListener('input', render);
+    filter.addEventListener('change', render);
+    gateway.addEventListener('change', () => {
+        selected = Number(gateway.value);
+        filter.value = '';
+        render();
+    });
+    document.getElementById('add-device').addEventListener('click', () => editDevice(currentDevices().length));
+    document.getElementById('gateway-settings').addEventListener('click', () => editGateway(selected));
+    document.getElementById('add-gateway').addEventListener('click', () => editGateway(blocks.length));
+    document.getElementById('full-settings').addEventListener('click', () => {
+        edit(formSchema.schema, formSchema.layout, currentBlock(), changes => ({
+            ...currentBlock(),
+            ...changes,
+            devices: changes.devices ?? [],
+        }));
+    });
+    refreshGateways();
+    render();
+    if (!config.length) homebridge.disableSaveButton();
+})().catch(error => {
+    const message = document.getElementById('setup-error');
+    message.textContent = error.message || 'Could not open the configuration.';
+    message.hidden = false;
+    document.getElementById('device-list').hidden = true;
+});

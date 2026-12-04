@@ -89,9 +89,11 @@ Sample log is:
 ## Configuration
 
 In Homebridge UI, open **Plugins**, then **Plugin Config** for the MyHome fork.
-Enter the gateway address, port and OpenWebNet password. The **Devices** tabs
-let you add devices, edit their MyHome addresses and configure options for each
-device type. Keep existing accessory names and addresses when editing settings
+Use **Gateway settings** for the gateway address, port and OpenWebNet password.
+Search the device list by name or address and filter it by type. Select a row to
+edit one device, or open **Full configuration** to manage the complete list.
+**Apply** stages changes from an editor. **Save** writes them to the Homebridge
+configuration. Keep existing accessory names and addresses when editing settings
 to preserve their HomeKit identity.
 
 For a thermostat, select its installation type and available modes. Leave the
