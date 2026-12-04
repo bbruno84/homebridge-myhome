@@ -77,11 +77,13 @@
             },
             "time": {
               "title": "Blind travel time (seconds)",
+              "description": "Optional duration of a full opening or closing movement for a blind without position feedback.",
               "type": "number",
               "minimum": 0
             },
             "timeAdjust": {
-              "title": "Blind timing correction (%)",
+              "title": "Legacy blind timing correction (%)",
+              "description": "Retained for compatibility with existing configurations.",
               "type": "number"
             },
             "scene": {

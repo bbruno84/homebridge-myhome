@@ -97,6 +97,10 @@ configuration. In the device editor, lights, outlets, switches, fans and blinds 
 **A**, **PL** and **Bus** fields. New devices start with Bus set to 0 and A and PL
 blank. The configuration stores these addresses as `Bus/A/PL`. Keep existing
 accessory names and addresses to preserve their HomeKit identity.
+The device editor groups both blind variants under **Blind**. Enable
+**Position feedback** for an actuator that reports its actual position. The
+editor saves the existing `MHBlind` or `MHBlindAdvanced` type. Changing the
+type of an existing device can change its HomeKit identity.
 
 For a thermostat, select its installation type and available modes. Leave the
 installation type blank to keep the original behavior. The form also exposes
@@ -197,8 +201,7 @@ The devices section contains the list of devices that will be managed. All devic
 * MHSwitch (Switch): One on/off relay exposed as a HomeKit switch. Uses a B/A/PL address and supports the same custom frames as MHRelay.
 * MHFan (Fan): One on/off relay exposed as a HomeKit Fanv2. Uses `Active` for power and a B/A/PL address. Supports the same custom frames as MHRelay.
 * MHOutlet (Light relay, legacy): Existing configuration identifier for a relay exposed as a HomeKit light.
-* MHBlind: Standard Automation Relay (eg. F411, I need to check the F401), address is B/A/PL (eg. 0/1/10)
-  * this device defines another property called "time" that defines the configured "stop time" in seconds; using this property the driver can evaluate the current position of the blind
+* MHBlind: Standard automation relay with fully open and fully closed commands, using a B/A/PL address. The optional `time` is the duration of a full movement in seconds. Without position feedback, the plugin infers the last endpoint from motion reports and that duration, when configured.
 * MHBlindAdvanced: Advanced version of standard Blind (eg. F401 that manages internally the current position), address is B/A/PL (eg. 0/1/10)
 * MHContactSensor: Dry Contact sensor (eg. 3477 or some burgalarm sensors), address range is 1-201
 * MHPowerMeter: (WILL BE SUPPORTED)

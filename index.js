@@ -130,28 +130,12 @@ class LegrandMyHome {
 		});
 	}
 
-	onSimpleBlind(_address,_value) {
-		this.devices.forEach(function(accessory) {
-			if (accessory.address == _address && accessory.windowCoveringService !== undefined) {
-				switch (_value) {
-					case 0:
-						accessory.state = Characteristic.PositionState.STOPPED;
-						accessory.evaluatePosition();
-						break;
-					case 1:
-						accessory.state = Characteristic.PositionState.INCREASING;
-						accessory.evaluatePosition();
-						break;
-					case 2:
-						accessory.state = Characteristic.PositionState.DECREASING;
-						accessory.evaluatePosition();
-						break;
-				}
-				accessory.windowCoveringService.getCharacteristic(Characteristic.PositionState).updateValue(accessory.state);
-				accessory.windowCoveringService.getCharacteristic(Characteristic.CurrentPosition).updateValue(accessory.currentPosition);
-				accessory.windowCoveringService.getCharacteristic(Characteristic.TargetPosition).updateValue(accessory.targetPosition);
+	onSimpleBlind(address, command) {
+		this.devices.forEach(accessory => {
+			if (accessory.address == address && accessory.windowCoveringService) {
+				accessory.updateMotion(command);
 			}
-		}.bind(this));
+		});
 	}
 
 	onAdvancedBlind(_address,_action,_position) {
@@ -335,43 +319,47 @@ class MHBlind {
 		this.UUID = UUIDGen.generate(sprintf("blind-%s",config.address));
 		this.log = log;
 		
-		this.runningStartTime = -1;
-		this.runningDirection = Characteristic.PositionState.STOPPED;
 		this.state = Characteristic.PositionState.STOPPED;
 		this.currentPosition = 0;
 		this.targetPosition = 0;
-		this.startDelayMs = config.startDelayMs || 0; /* Start delay of the automation and MH relay */
-		this.timeAdjust = config.timeAdjust || 5; /* Percent error, F411 is a bit buggy */
 		this.log.info(sprintf("LegrandMyHome::MHBlind create object: %s", this.address));
 	}
 
-	evaluatePosition() {
-		if (this.runningDirection == Characteristic.PositionState.STOPPED && this.currentPosition != Characteristic.PositionState.STOPPED) {
-			this.runningStartTime = new Date();
-			this.runningDirection = this.state;
-			this.log.debug(sprintf("Starting position is %d", this.currentPosition))
+	updateMotion(command) {
+		const { STOPPED, INCREASING, DECREASING } = Characteristic.PositionState;
+		if (command === 0) {
+			clearTimeout(this.travelTimer);
+			this.travelTimer = undefined;
+			this.state = STOPPED;
+			this.targetPosition = this.currentPosition;
 		} else {
-			if (this.runningDirection != Characteristic.PositionState.STOPPED && this.state == Characteristic.PositionState.STOPPED) {
-				if (this.runningDirection == Characteristic.PositionState.INCREASING) {
-					this.currentPosition = Math.min(100,this.currentPosition + (100 / (this.time*1000) * (((new Date())-this.runningStartTime+this.startDelayMs)*(1+this.timeAdjust/100))))
-				} else {
-					this.currentPosition = Math.max(0,this.currentPosition - (100 / (this.time*1000) * (((new Date())-this.runningStartTime+this.startDelayMs)*(1+this.timeAdjust/100))))
-				}
-				this.runningDirection = this.state;
-				this.targetPosition = this.currentPosition;
-				this.runningStartTime = -1;
-
-				this.log.debug(sprintf("Ending position is %d", this.currentPosition))
+			const direction = command === 1 ? INCREASING : DECREASING;
+			if (this.state === direction) return;
+			clearTimeout(this.travelTimer);
+			this.targetPosition = command === 1 ? 100 : 0;
+			if (this.time > 0) {
+				this.state = direction;
+				this.travelTimer = setTimeout(() => this.reachEnd(), this.time * 1000);
+				this.travelTimer.unref();
 			} else {
-				/* Uhm... */
+				this.reachEnd();
+				return;
 			}
 		}
+		this.publishMotion();
 	}
 
-	/* Calc the needed time to go from Max to Min */
-	evaluateTravelTimeMs(from,to) {
-		if (this.time == 0) return -1;
-		return ((this.time*1000) / 100 * Math.abs(from-to));
+	reachEnd() {
+		this.travelTimer = undefined;
+		this.currentPosition = this.targetPosition;
+		this.state = Characteristic.PositionState.STOPPED;
+		this.publishMotion();
+	}
+
+	publishMotion() {
+		this.windowCoveringService.getCharacteristic(Characteristic.CurrentPosition).updateValue(this.currentPosition);
+		this.windowCoveringService.getCharacteristic(Characteristic.TargetPosition).updateValue(this.targetPosition);
+		this.windowCoveringService.getCharacteristic(Characteristic.PositionState).updateValue(this.state);
 	}
 
 	getServices() {
@@ -396,23 +384,10 @@ class MHBlind {
 			});			
 
 		this.windowCoveringService.getCharacteristic(Characteristic.TargetPosition)
+			.setProps({ minStep: 100, validValues: [0, 100] })
 			.on('set', (value, callback) => {
-				this.targetPosition = value;
-				var travelTimeMs = this.evaluateTravelTimeMs(this.currentPosition,this.targetPosition);
-				if (value > this.currentPosition) {
-					this.mh.simpleBlindCommand(this.address,1);
-				} else {
-					this.mh.simpleBlindCommand(this.address,2);
-				}
-
-				/* Use the calculated travel time only if the target isn't the complete Up or Complete Down */
-				if (this.targetPosition > 0 && this.targetPosition < 100) {
-					if (travelTimeMs > 0) {
-						setTimeout(function() {
-							this.mh.simpleBlindCommand(this.address,0);
-						}.bind(this), travelTimeMs);
-					}
-				}
+				if (value !== 0 && value !== 100) return callback(new Error('Choose open or closed'));
+				this.mh.simpleBlindCommand(this.address, value === 100 ? 1 : 2);
 				callback(null);
 			})
 			.on('get', (callback) => {

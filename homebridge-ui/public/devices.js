@@ -21,28 +21,61 @@
     const gatewayLayout = formSchema.layout.filter(field => field.key !== 'devices');
     const devicesSchema = formSchema.schema.properties.devices;
     const deviceTypes = new Map(devicesSchema.items.properties.accessory.oneOf.map(item => [item.enum[0], item.title]));
+    const editorType = type => type === 'MHBlindAdvanced' ? 'MHBlind' : type;
+    const editorTypeChoices = devicesSchema.items.properties.accessory.oneOf
+        .filter(item => item.enum[0] !== 'MHBlindAdvanced')
+        .map(item => item.enum[0] === 'MHBlind' ? { ...item, title: 'Blind' } : item);
+    const editableDeviceProperties = {
+        ...devicesSchema.items.properties,
+        accessory: { ...devicesSchema.items.properties.accessory, oneOf: editorTypeChoices },
+        blindPositionFeedback: {
+            title: 'Position feedback',
+            type: 'boolean',
+            description: 'Enable for actuators that report their position. Changing this setting on an existing blind can change its identity in HomeKit.',
+        },
+    };
     const splitAddressTypes = ['MHRelay', 'MHOutlet', 'MHRelayOutlet', 'MHSwitch', 'MHFan', 'MHDimmer', 'MHBlind', 'MHBlindAdvanced'];
     const splitAddressCondition = `${JSON.stringify(splitAddressTypes)}.includes(model.accessory)`;
     const deviceEditorSchema = {
         ...devicesSchema.items,
         required: ['accessory', 'name'],
         properties: {
-            ...devicesSchema.items.properties,
+            ...editableDeviceProperties,
             addressA: { title: 'A', type: 'string', pattern: '^[0-9]+$', description: 'Area (Ambiente).' },
             addressPL: { title: 'PL', type: 'string', pattern: '^[0-9]+$', description: 'Light point (Punto Luce).' },
             addressBus: { title: 'Bus', type: 'string', pattern: '^[0-9]+$' },
         },
     };
-    const deviceLayout = formSchema.layout.find(section => section.key === 'devices').items.map(field => {
-        if (typeof field === 'string') return field.replace(/^devices\[\]\./, '');
-        const converted = { ...field, key: field.key.replace(/^devices\[\]\./, '') };
-        if (field.condition) {
-            converted.condition = {
-                functionBody: field.condition.functionBody.replaceAll('model.devices[arrayIndices[0]]?', 'model'),
-            };
-        }
-        return converted;
+    const fullDevicesLayout = formSchema.layout.find(section => section.key === 'devices');
+    const blindFeedbackField = {
+        key: 'devices[].blindPositionFeedback',
+        condition: { functionBody: "return model.devices[arrayIndices[0]]?.accessory === 'MHBlind';" },
+    };
+    const fullDeviceFields = fullDevicesLayout.items.map(field => {
+        if (field.key !== 'devices[].time') return field;
+        return { ...field, condition: { functionBody: "return model.devices[arrayIndices[0]]?.accessory === 'MHBlind' && !model.devices[arrayIndices[0]]?.blindPositionFeedback;" } };
     });
+    fullDeviceFields.splice(fullDeviceFields.indexOf('devices[].address') + 1, 0, blindFeedbackField);
+    const fullEditorSchema = {
+        ...formSchema.schema,
+        properties: {
+            ...formSchema.schema.properties,
+            devices: { ...devicesSchema, items: { ...devicesSchema.items, properties: editableDeviceProperties } },
+        },
+    };
+    const fullEditorLayout = formSchema.layout.map(field =>
+        field === fullDevicesLayout ? { ...field, items: fullDeviceFields } : field);
+    const deviceLayout = fullDeviceFields.filter(field => field.key !== 'devices[].timeAdjust')
+        .map(field => {
+            if (typeof field === 'string') return field.replace(/^devices\[\]\./, '');
+            const converted = { ...field, key: field.key.replace(/^devices\[\]\./, '') };
+            if (field.condition) {
+                converted.condition = {
+                    functionBody: field.condition.functionBody.replaceAll('model.devices[arrayIndices[0]]?', 'model'),
+                };
+            }
+            return converted;
+        });
     deviceLayout.splice(deviceLayout.indexOf('address'), 1,
         { key: 'address', condition: { functionBody: `return !${splitAddressCondition};` } },
         ...['addressA', 'addressPL', 'addressBus'].map(key => ({
@@ -52,7 +85,7 @@
     let selected = 0;
     let activeForm;
 
-    const typeLabel = type => deviceTypes.get(type) || type || 'Unknown type';
+    const typeLabel = type => type === 'MHBlind' ? 'Blind' : deviceTypes.get(type) || type || 'Unknown type';
     const currentBlock = () => blocks[selected];
     const currentDevices = () => currentBlock().devices ?? [];
     const normalize = value => String(value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
@@ -63,13 +96,13 @@
         document.getElementById('add-device').disabled = !configured;
         document.getElementById('add-gateway').hidden = !configured;
         const previousFilter = filter.value;
-        const types = [...new Set(devices.map(device => device.accessory))];
+        const types = [...new Set(devices.map(device => editorType(device.accessory)))];
         types.sort((a, b) => collator.compare(typeLabel(a), typeLabel(b)));
         filter.replaceChildren(new Option('All types', ''), ...types.map(type => new Option(typeLabel(type), type)));
         if (types.includes(previousFilter)) filter.value = previousFilter;
         const query = normalize(search.value.trim());
         const visible = devices.map((device, index) => ({ device, index })).filter(({ device }) =>
-            (!filter.value || filter.value === device.accessory) &&
+            (!filter.value || filter.value === editorType(device.accessory)) &&
             [device.name, device.address].some(value => normalize(value).includes(query)));
         visible.sort((a, b) => collator.compare(a.device.name, b.device.name));
         count.textContent = visible.length + ' of ' + devices.length + ' devices';
@@ -135,14 +168,15 @@
 
     function editDevice(index) {
         const original = currentDevices()[index] ?? {};
-        const editorData = { ...original, addressBus: '0' };
+        const editorData = { ...toEditorDevice(original), addressBus: '0' };
         if (splitAddressTypes.includes(original.accessory)) {
             const parts = /^(\d+)\/(\d+)\/(\d+)$/.exec(original.address);
             if (parts) [, editorData.addressBus, editorData.addressA, editorData.addressPL] = parts;
             delete editorData.address;
         }
         edit(deviceEditorSchema, deviceLayout, editorData, formData => {
-            const { addressA, addressPL, addressBus, ...changes } = formData;
+            const { addressA, addressPL, addressBus, ...fields } = formData;
+            const changes = fromEditorDevice(fields);
             if (splitAddressTypes.includes(changes.accessory)) {
                 const parts = [addressBus, addressA, addressPL];
                 if (!parts.every(part => typeof part === 'string' && /^\d+$/.test(part))) {
@@ -154,6 +188,7 @@
             const updated = { ...original, ...changes };
             // Form data omits cleared optional fields.
             for (const key of Object.keys(devicesSchema.items.properties)) {
+                if (key === 'timeAdjust' || (key === 'time' && changes.accessory === 'MHBlindAdvanced')) continue;
                 if (!Object.hasOwn(changes, key)) delete updated[key];
             }
             if (!updated.accessory || !updated.name?.trim() || !String(updated.address ?? '').trim()) {
@@ -162,6 +197,17 @@
             devices[index] = updated;
             return { ...currentBlock(), devices };
         });
+    }
+
+    function toEditorDevice(device) {
+        if (editorType(device.accessory) !== 'MHBlind') return device;
+        return { ...device, accessory: 'MHBlind', blindPositionFeedback: device.accessory === 'MHBlindAdvanced' };
+    }
+
+    function fromEditorDevice(device) {
+        const { blindPositionFeedback, ...stored } = device;
+        if (stored.accessory === 'MHBlind' && blindPositionFeedback) stored.accessory = 'MHBlindAdvanced';
+        return stored;
     }
 
     function editGateway(index) {
@@ -185,10 +231,11 @@
     document.getElementById('gateway-settings').addEventListener('click', () => editGateway(selected));
     document.getElementById('add-gateway').addEventListener('click', () => editGateway(blocks.length));
     document.getElementById('full-settings').addEventListener('click', () => {
-        edit(formSchema.schema, formSchema.layout, currentBlock(), changes => ({
+        const editorData = { ...currentBlock(), devices: currentDevices().map(toEditorDevice) };
+        edit(fullEditorSchema, fullEditorLayout, editorData, changes => ({
             ...currentBlock(),
             ...changes,
-            devices: changes.devices ?? [],
+            devices: (changes.devices ?? []).map(fromEditorDevice),
         }));
     });
     refreshGateways();

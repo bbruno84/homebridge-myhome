@@ -127,14 +127,30 @@ test('advanced blinds publish current position and UP/DOWN/STOP state', () => {
   assert.deepEqual(f.frames, []);
 });
 
-test('simple blind monitor events keep numeric position and state available', async () => {
+test('simple blinds report only endpoints and leave the last endpoint after an early stop', async () => {
   const f = fixture(), d = f.device('MHBlind');
+  const service = d.windowCoveringService;
+  const state = service.getCharacteristic(C.PositionState);
+  const current = service.getCharacteristic(C.CurrentPosition);
+  const target = service.getCharacteristic(C.TargetPosition);
+  assert.deepEqual(target.props.validValues, [0, 100]);
+  await assert.rejects(target.handleSetRequest(50));
   f.platform.controller.onMonitor('*2*1*14##');
-  assert.equal(d.windowCoveringService.getCharacteristic(C.PositionState).value, C.PositionState.INCREASING);
+  assert.equal(state.value, C.PositionState.INCREASING);
+  assert.equal(await target.handleGetRequest(), 100);
   f.platform.controller.onMonitor('*2*0*14##');
-  assert.equal(d.windowCoveringService.getCharacteristic(C.PositionState).value, C.PositionState.STOPPED);
-  assert.equal(await d.windowCoveringService.getCharacteristic(C.CurrentPosition).handleGetRequest(), d.currentPosition);
+  assert.equal(state.value, C.PositionState.STOPPED);
+  assert.equal(await current.handleGetRequest(), 0);
+  assert.equal(await target.handleGetRequest(), 0);
+
+  d.time = 0.02;
+  f.platform.controller.onMonitor('*2*1*14##');
+  await delay(50);
+  assert.equal(state.value, C.PositionState.STOPPED);
+  assert.equal(await current.handleGetRequest(), 100);
   assert.deepEqual(f.frames, []);
+  await target.handleSetRequest(0);
+  assert.deepEqual(f.frames, ['*2*0*14##', '*2*2*14##']);
 });
 
 test('thermostat monitor updates temperature, setpoint, target mode and actuator state', () => {
