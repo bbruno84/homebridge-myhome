@@ -21,7 +21,7 @@
     const gatewayLayout = formSchema.layout.filter(field => field.key !== 'devices');
     const devicesSchema = formSchema.schema.properties.devices;
     const deviceTypes = new Map(devicesSchema.items.properties.accessory.oneOf.map(item => [item.enum[0], item.title]));
-    const splitAddressTypes = ['MHRelay', 'MHOutlet', 'MHRelayOutlet', 'MHDimmer', 'MHBlind', 'MHBlindAdvanced'];
+    const splitAddressTypes = ['MHRelay', 'MHOutlet', 'MHRelayOutlet', 'MHSwitch', 'MHFan', 'MHDimmer', 'MHBlind', 'MHBlindAdvanced'];
     const splitAddressCondition = `${JSON.stringify(splitAddressTypes)}.includes(model.accessory)`;
     const deviceEditorSchema = {
         ...devicesSchema.items,

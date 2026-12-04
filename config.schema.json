@@ -45,6 +45,8 @@
                 { "title": "Light relay", "enum": ["MHRelay"] },
                 { "title": "Outlet", "enum": ["MHRelayOutlet"] },
                 { "title": "Light relay (legacy MHOutlet)", "enum": ["MHOutlet"] },
+                { "title": "Switch", "enum": ["MHSwitch"] },
+                { "title": "Fan (on/off)", "enum": ["MHFan"] },
                 { "title": "Dimmer", "enum": ["MHDimmer"] },
                 { "title": "Blind (timed)", "enum": ["MHBlind"] },
                 { "title": "Blind (with position feedback)", "enum": ["MHBlindAdvanced"] },
@@ -63,7 +65,7 @@
               "title": "MyHome address",
               "type": "string",
               "minLength": 1,
-              "description": "For lights, outlets and blinds use B/A/PL (for example 0/1/5). For a thermostat use its zone number. Keep the existing address to preserve its HomeKit identity."
+              "description": "For lights, outlets, switches, fans and blinds use B/A/PL (for example 0/1/5). For a thermostat use its zone number. Keep the existing address to preserve its HomeKit identity."
             },
             "frame_on": {
               "title": "Custom ON frame",
@@ -190,11 +192,11 @@
         "devices[].address",
         {
           "key": "devices[].frame_on",
-          "condition": { "functionBody": "return ['MHRelay', 'MHOutlet', 'MHRelayOutlet'].includes(model.devices[arrayIndices[0]]?.accessory);" }
+          "condition": { "functionBody": "return ['MHRelay', 'MHOutlet', 'MHRelayOutlet', 'MHSwitch', 'MHFan'].includes(model.devices[arrayIndices[0]]?.accessory);" }
         },
         {
           "key": "devices[].frame_off",
-          "condition": { "functionBody": "return ['MHRelay', 'MHOutlet', 'MHRelayOutlet'].includes(model.devices[arrayIndices[0]]?.accessory);" }
+          "condition": { "functionBody": "return ['MHRelay', 'MHOutlet', 'MHRelayOutlet', 'MHSwitch', 'MHFan'].includes(model.devices[arrayIndices[0]]?.accessory);" }
         },
         {
           "key": "devices[].time",

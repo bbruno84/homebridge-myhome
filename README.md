@@ -93,7 +93,7 @@ Use **Gateway settings** for the gateway address, port and OpenWebNet password.
 Search the device list by name or address and filter it by type. Select a row to
 edit one device, or open **Full configuration** to manage the complete list.
 **Apply** stages changes from an editor. **Save** writes them to the Homebridge
-configuration. In the device editor, lights, outlets and blinds have separate
+configuration. In the device editor, lights, outlets, switches, fans and blinds have separate
 **A**, **PL** and **Bus** fields. New devices start with Bus set to 0 and A and PL
 blank. The configuration stores these addresses as `Bus/A/PL`. Keep existing
 accessory names and addresses to preserve their HomeKit identity.
@@ -194,6 +194,8 @@ The devices section contains the list of devices that will be managed. All devic
 * MHThermostat: Standard Thermostat controlled by a 99-Zones Central Station (code 3550), address is the Zone Identifier (1-99)
 * MHExternalThermometer: External Probe controlled by a 99-Zones Central Station (code 3550), address is the Zone Identifier (1-9)
 * MHRelayOutlet (Outlet): On/off relay exposed as a HomeKit outlet. Uses a B/A/PL address and supports the same custom frames as MHRelay.
+* MHSwitch (Switch): One on/off relay exposed as a HomeKit switch. Uses a B/A/PL address and supports the same custom frames as MHRelay.
+* MHFan (Fan): One on/off relay exposed as a HomeKit Fanv2. Uses `Active` for power and a B/A/PL address. Supports the same custom frames as MHRelay.
 * MHOutlet (Light relay, legacy): Existing configuration identifier for a relay exposed as a HomeKit light.
 * MHBlind: Standard Automation Relay (eg. F411, I need to check the F401), address is B/A/PL (eg. 0/1/10)
   * this device defines another property called "time" that defines the configured "stop time" in seconds; using this property the driver can evaluate the current position of the blind

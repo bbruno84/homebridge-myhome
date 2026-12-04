@@ -41,7 +41,7 @@ const log = Object.assign(() => {}, { info() {}, debug() {}, warn() {}, error() 
 function fixture(thermostat) {
   // Synthetic addresses and names only; no production configuration is required.
   const types = ['MHRelay', 'MHRelayOutlet', 'MHDimmer', 'MHBlind', 'MHBlindAdvanced',
-    'MHThermostat', 'MHExternalThermometer', 'MHContactSensor', 'MHScene'];
+    'MHThermostat', 'MHExternalThermometer', 'MHContactSensor', 'MHScene', 'MHSwitch', 'MHFan'];
   const devices = types.map((accessory, i) => ({ accessory, name: `Test device ${i + 1}`,
     address: accessory === 'MHThermostat' ? '1' : accessory === 'MHExternalThermometer' ? '2'
       : accessory === 'MHContactSensor' ? '3' : `0/1/${i + 1}`, scene: 4, time: 20 }));
@@ -53,18 +53,20 @@ function fixture(thermostat) {
     device: type => platform.devices.find(d => d.config.accessory === type) };
 }
 
-test(`Homebridge ${version}: all nine enabled accessory types load`, () => {
+test(`Homebridge ${version}: all fixture accessory types load`, () => {
   const f = fixture();
-  assert.equal(f.accessories.length, 9);
+  assert.equal(f.accessories.length, 11);
   assert(f.accessories.every(a => a instanceof api.hap.Accessory));
-  assert.equal(f.device('MHRelayOutlet').lightBulbService.UUID, S.Outlet.UUID);
-  assert.equal(f.device('MHRelay').lightBulbService.UUID, S.Lightbulb.UUID);
+  assert.equal(f.device('MHRelayOutlet').relayService.UUID, S.Outlet.UUID);
+  assert.equal(f.device('MHRelay').relayService.UUID, S.Lightbulb.UUID);
+  assert.equal(f.device('MHSwitch').relayService.UUID, S.Switch.UUID);
+  assert.equal(f.device('MHFan').relayService.UUID, S.Fanv2.UUID);
 });
 
 test('relay and outlet events notify HomeKit without sending commands back', () => {
   const f = fixture();
   for (const [type, where] of [['MHRelay', '11'], ['MHRelayOutlet', '12']]) {
-    const characteristic = f.device(type).lightBulbService.getCharacteristic(C.On);
+    const characteristic = f.device(type).relayService.getCharacteristic(C.On);
     const changes = [];
     characteristic.on('change', change => changes.push(change.newValue));
     f.platform.controller.onMonitor(`*1*1*${where}##`);
@@ -74,6 +76,29 @@ test('relay and outlet events notify HomeKit without sending commands back', () 
     assert.deepEqual(changes, [true, false]);
   }
   assert.deepEqual(f.frames, []);
+});
+
+test('switches and on/off fans follow relay state and send one command per change', async () => {
+  const f = fixture();
+  const fanService = f.device('MHFan').relayService;
+  assert(!fanService.testCharacteristic(C.RotationSpeed));
+  assert(!fanService.testCharacteristic(C.On));
+  const outputs = [
+    ['0110', f.device('MHSwitch').relayService.getCharacteristic(C.On), true, false],
+    ['0111', fanService.getCharacteristic(C.Active), C.Active.ACTIVE, C.Active.INACTIVE],
+  ];
+  for (const [where, power, on, off] of outputs) {
+    f.platform.controller.onMonitor(`*1*1*${where}##`);
+    assert.equal(await power.handleGetRequest(), on);
+    f.platform.controller.onMonitor(`*1*0*${where}##`);
+    assert.equal(await power.handleGetRequest(), off);
+  }
+  assert.deepEqual(f.frames, []);
+  for (const [, power, on, off] of outputs) {
+    await power.handleSetRequest(on);
+    await power.handleSetRequest(off);
+  }
+  assert.deepEqual(f.frames, ['*1*1*0110##', '*1*0*0110##', '*1*1*0111##', '*1*0*0111##']);
 });
 
 test('dimmer events publish brightness and power, including off', () => {
@@ -334,7 +359,7 @@ test('central-4 zones use direct status reads and remain read only', () => {
 
 test('incomplete thermostat settings from the UI leave the accessory available without writes', () => {
   const f = fixture({ profile: 'standalone', setpointControl: true });
-  assert.equal(f.accessories.length, 9);
+  assert.equal(f.accessories.length, 11);
   const service = f.device('MHThermostat').thermostatService;
   for (const characteristic of [C.TargetTemperature, C.TargetHeatingCoolingState]) {
     const target = service.getCharacteristic(characteristic);
@@ -370,8 +395,8 @@ test('contact and external thermometer events work without removed getters', () 
 
 test('HomeKit commands complete and generate the expected simulated protocol frames', async () => {
   const f = fixture();
-  await f.device('MHRelay').lightBulbService.getCharacteristic(C.On).handleSetRequest(true);
-  await f.device('MHRelayOutlet').lightBulbService.getCharacteristic(C.On).handleSetRequest(true);
+  await f.device('MHRelay').relayService.getCharacteristic(C.On).handleSetRequest(true);
+  await f.device('MHRelayOutlet').relayService.getCharacteristic(C.On).handleSetRequest(true);
   await f.device('MHDimmer').lightBulbService.getCharacteristic(C.Brightness).handleSetRequest(75);
   await f.device('MHBlindAdvanced').windowCoveringPlusService.getCharacteristic(C.TargetPosition).handleSetRequest(50);
   await f.device('MHBlind').windowCoveringService.getCharacteristic(C.TargetPosition).handleSetRequest(100);

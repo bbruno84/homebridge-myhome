@@ -56,11 +56,11 @@ class LegrandMyHome {
 			this.log.info("LegrandMyHome: adds accessory");
 			accessory.parent = this;
 			if (accessory.accessory == 'MHScene') this.devices.push(new MHScene(this.log,accessory))
-			if (accessory.accessory == 'MHRelay') this.devices.push(new MHRelay(this.log,accessory))
+			if (['MHRelay', 'MHOutlet', 'MHRelayOutlet', 'MHSwitch', 'MHFan'].includes(accessory.accessory)) {
+				this.devices.push(new MHRelay(this.log, accessory));
+			}
 			if (accessory.accessory == 'MHBlind') this.devices.push(new MHBlind(this.log,accessory))
 			if (accessory.accessory == 'MHBlindAdvanced') this.devices.push(new MHBlindAdvanced(this.log,accessory))
-			if (accessory.accessory == 'MHOutlet') this.devices.push(new MHRelay(this.log,accessory))
-			if (accessory.accessory == 'MHRelayOutlet') this.devices.push(new MHRelay(this.log,accessory))
 			if (accessory.accessory == 'MHDimmer') this.devices.push(new MHDimmer(this.log,accessory))
 			if (accessory.accessory == 'MHThermostat') this.devices.push(new MHThermostat(this.log,accessory))
 			if (accessory.accessory == 'MHExternalThermometer') this.devices.push(new MHThermometer(this.log,accessory))
@@ -97,16 +97,7 @@ class LegrandMyHome {
 	}
 
 	onRelay(_address,_onoff) {
-		this.devices.forEach(function(accessory) {
-			if (accessory.address == _address && accessory.lightBulbService !== undefined) {
-				accessory.power = _onoff;
-				accessory.bri = _onoff * 100;
-				accessory.lightBulbService.getCharacteristic(Characteristic.On).updateValue(Boolean(accessory.power));
-				if (accessory.lightBulbService.testCharacteristic(Characteristic.Brightness)) {
-					accessory.lightBulbService.getCharacteristic(Characteristic.Brightness).updateValue(accessory.bri);
-				}
-			}
-		}.bind(this));
+		this.updateLoadState(_address, _onoff, _onoff * 100);
 	}
 
 	onContactSensor(_address,_state) {
@@ -119,16 +110,24 @@ class LegrandMyHome {
 	}	
 
 	onDimmer(_address,_level) {
-		this.devices.forEach(function(accessory) {
-			if (accessory.address == _address && accessory.lightBulbService !== undefined) {
-				accessory.power = (_level > 0) ? 1 : 0;
-				accessory.bri = _level;
-				accessory.lightBulbService.getCharacteristic(Characteristic.On).updateValue(Boolean(accessory.power));
-				if (accessory.lightBulbService.testCharacteristic(Characteristic.Brightness)) {
-					accessory.lightBulbService.getCharacteristic(Characteristic.Brightness).updateValue(accessory.bri);
-				}
+		this.updateLoadState(_address, _level > 0 ? 1 : 0, _level);
+	}
+
+	updateLoadState(address, power, brightness) {
+		this.devices.forEach(accessory => {
+			const service = accessory.relayService ?? accessory.lightBulbService;
+			if (accessory.address != address || !service) return;
+			accessory.power = power;
+			accessory.bri = brightness;
+			if (accessory.relayService) {
+				accessory.powerCharacteristic.updateValue(accessory.homeKitPower());
+			} else {
+				service.getCharacteristic(Characteristic.On).updateValue(Boolean(power));
 			}
-		}.bind(this));
+			if (service.testCharacteristic(Characteristic.Brightness)) {
+				service.getCharacteristic(Characteristic.Brightness).updateValue(brightness);
+			}
+		});
 	}
 
 	onSimpleBlind(_address,_value) {
@@ -266,6 +265,13 @@ class MHRelay {
 		this.mh.addLightBusDevice(this.address);
 	}
 
+	homeKitPower() {
+		if (this.config.accessory === 'MHFan') {
+			return this.power ? Characteristic.Active.ACTIVE : Characteristic.Active.INACTIVE;
+		}
+		return Boolean(this.power);
+	}
+
 	getServices() {
 		var service = new Service.AccessoryInformation();
 		service.setCharacteristic(Characteristic.Name, this.name)
@@ -275,14 +281,22 @@ class MHRelay {
 
 		switch (this.config.accessory) {
 			case 'MHRelayOutlet':
-				this.lightBulbService = new Service.Outlet(this.name);
+				this.relayService = new Service.Outlet(this.name);
+				break;
+			case 'MHSwitch':
+				this.relayService = new Service.Switch(this.name);
+				break;
+			case 'MHFan':
+				this.relayService = new Service.Fanv2(this.name);
 				break;
 			default:
-				this.lightBulbService = new Service.Lightbulb(this.name);
+				this.relayService = new Service.Lightbulb(this.name);
 				break;
 		}
 
-		this.lightBulbService.getCharacteristic(Characteristic.On)
+		this.powerCharacteristic = this.relayService.getCharacteristic(
+			this.config.accessory === 'MHFan' ? Characteristic.Active : Characteristic.On);
+		this.powerCharacteristic
 			.on('set', (level, callback) => {
 				this.log.debug(sprintf("setPower %s = %s",this.address, level));
 				this.power = (level > 0);
@@ -302,9 +316,9 @@ class MHRelay {
 			})
 			.on('get', (callback) => {
 				this.log.debug(sprintf("getPower %s = %s",this.address, this.power));
-				callback(null, this.power);
+				callback(null, this.homeKitPower());
 			});
-		return [service, this.lightBulbService];
+		return [service, this.relayService];
 	}
 }
 
