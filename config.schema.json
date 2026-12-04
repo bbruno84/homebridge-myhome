@@ -43,8 +43,8 @@
               "type": "string",
               "oneOf": [
                 { "title": "Light relay", "enum": ["MHRelay"] },
-                { "title": "Outlet", "enum": ["MHOutlet"] },
-                { "title": "Outlet (existing relay type)", "enum": ["MHRelayOutlet"] },
+                { "title": "Outlet", "enum": ["MHRelayOutlet"] },
+                { "title": "Light relay (legacy MHOutlet)", "enum": ["MHOutlet"] },
                 { "title": "Dimmer", "enum": ["MHDimmer"] },
                 { "title": "Blind (timed)", "enum": ["MHBlind"] },
                 { "title": "Blind (with position feedback)", "enum": ["MHBlindAdvanced"] },
