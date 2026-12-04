@@ -21,6 +21,18 @@
     const gatewayLayout = formSchema.layout.filter(field => field.key !== 'devices');
     const devicesSchema = formSchema.schema.properties.devices;
     const deviceTypes = new Map(devicesSchema.items.properties.accessory.oneOf.map(item => [item.enum[0], item.title]));
+    const splitAddressTypes = ['MHRelay', 'MHOutlet', 'MHRelayOutlet', 'MHDimmer', 'MHBlind', 'MHBlindAdvanced'];
+    const splitAddressCondition = `${JSON.stringify(splitAddressTypes)}.includes(model.accessory)`;
+    const deviceEditorSchema = {
+        ...devicesSchema.items,
+        required: ['accessory', 'name'],
+        properties: {
+            ...devicesSchema.items.properties,
+            addressA: { title: 'A', type: 'string', pattern: '^[0-9]+$', description: 'Area (Ambiente).' },
+            addressPL: { title: 'PL', type: 'string', pattern: '^[0-9]+$', description: 'Light point (Punto Luce).' },
+            addressBus: { title: 'Bus', type: 'string', pattern: '^[0-9]+$' },
+        },
+    };
     const deviceLayout = formSchema.layout.find(section => section.key === 'devices').items.map(field => {
         if (typeof field === 'string') return field.replace(/^devices\[\]\./, '');
         const converted = { ...field, key: field.key.replace(/^devices\[\]\./, '') };
@@ -31,6 +43,12 @@
         }
         return converted;
     });
+    deviceLayout.splice(deviceLayout.indexOf('address'), 1,
+        { key: 'address', condition: { functionBody: `return !${splitAddressCondition};` } },
+        ...['addressA', 'addressPL', 'addressBus'].map(key => ({
+            key,
+            condition: { functionBody: `return ${splitAddressCondition};` },
+        })));
     let selected = 0;
     let activeForm;
 
@@ -117,7 +135,21 @@
 
     function editDevice(index) {
         const original = currentDevices()[index] ?? {};
-        edit(devicesSchema.items, deviceLayout, original, changes => {
+        const editorData = { ...original, addressBus: '0' };
+        if (splitAddressTypes.includes(original.accessory)) {
+            const parts = /^(\d+)\/(\d+)\/(\d+)$/.exec(original.address);
+            if (parts) [, editorData.addressBus, editorData.addressA, editorData.addressPL] = parts;
+            delete editorData.address;
+        }
+        edit(deviceEditorSchema, deviceLayout, editorData, formData => {
+            const { addressA, addressPL, addressBus, ...changes } = formData;
+            if (splitAddressTypes.includes(changes.accessory)) {
+                const parts = [addressBus, addressA, addressPL];
+                if (!parts.every(part => typeof part === 'string' && /^\d+$/.test(part))) {
+                    throw new Error('Enter numeric A, PL and Bus values for the MyHome address.');
+                }
+                changes.address = parts.join('/');
+            }
             const devices = currentDevices().slice();
             const updated = { ...original, ...changes };
             // Form data omits cleared optional fields.
